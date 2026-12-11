@@ -1,49 +1,61 @@
 /* DataIQ UI. Reads engine.js (window.DIQ) and samples.js (window.DIQ_SAMPLES). */
 {
   const D = window.DIQ, SAMP = window.DIQ_SAMPLES;
-  const KEY = 'dataiq.v1';
+  const KEY = 'dataiq.v2';
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const M = D.fmtMoney, pct = x => Math.round(x * 100) + '%';
   const fmtN = x => x >= 1e6 ? (x / 1e6).toFixed(2) + 'M' : x >= 1e3 ? Math.round(x / 1e3) + 'k' : String(Math.round(x));
   const SCOL = { all: 'var(--c-all)', sel: 'var(--c-sel)', build: 'var(--c-build)', hybrid: 'var(--c-hybrid)', extend: 'var(--c-extend)' };
-  const VIEWS = ['overview', 'coverage', 'point-in-time', 'economics', 'governance'];
+  const VIEWS = ['overview', 'coverage', 'point-in-time', 'economics', 'governance', 'vendor-terms'];
+  const clone = x => JSON.parse(JSON.stringify(x));
 
   /* ---------- state ---------- */
   const fresh = () => ({
     exText: SAMP.existing, veText: SAMP.vendor, exName: 'existing_coverage.csv (sample)', veName: 'vendor_coverage.csv (sample)',
     sel: null, covFilter: 'all', modes: Object.assign({}, D.DEFAULT_MODES), uploaded: null, upName: '', tol: 2,
-    econ: Object.assign({}, D.ECON_DEFAULTS), preset: 'base', gates: Object.assign({}, D.GATE_DEFAULTS),
-    sponsors: D.SPONSOR_DEFAULTS.map(s => Object.assign({}, s)), ev: 'tkr', asof: {}, logEv: 'all', lastRun: null,
+    links: clone(D.LINK_DEFAULTS), econ: Object.assign({}, D.ECON_DEFAULTS), preset: 'base',
+    gates: Object.assign({}, D.GATE_DEFAULTS), sponsors: clone(D.SPONSOR_DEFAULTS),
+    terms: Object.assign({}, D.TERM_DEFAULTS), walk: {}, disc: { archive: true, answers: false },
+    ev: 'tkr', asof: {}, logEv: 'all', lastRun: null,
   });
   let S = fresh();
   try { const saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved) S = Object.assign(fresh(), saved, { econ: Object.assign({}, D.ECON_DEFAULTS, saved.econ) }); } catch (e) { /* storage unavailable */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } };
 
   let X; // derived results
+  function context(pit, links, sel, walk) {
+    return { linkW: links.passWeight, scope: sel.shareOfIncremental, clean: pit.failed === 0, sponsors: S.sponsors.filter(s => s.status !== 'declined').length, veto: D.VETOES.some(v => S.gates[v] === 'failed'), walk: walk.any };
+  }
   function derive() {
     const ex = D.loadCoverage(S.exText), ve = D.loadCoverage(S.veText);
     const cov = D.compareCoverage(ex.rows, ve.rows);
     const keys = S.sel || D.defaultSelection(cov);
     const sel = D.selectionStats(cov, keys);
     const pit = D.runValidation(S.modes, { tolerance: S.tol, uploaded: S.uploaded });
-    const ctx = { sel: sel.shareOfIncremental, selVendor: sel.shareOfVendor, replaceable: cov.totals.replaceable, flaws: pit.defects };
-    const res = D.evaluateStrategies(S.econ, ctx);
-    const top = D.best(res);
-    const auto = D.autoGates({ sponsors: S.sponsors, run: top.run, selStats: sel, pit, bestNpv: top.npv });
-    const gov = D.evaluateGovernance(Object.assign({}, S.gates, { sponsor: auto.sponsor, coverage: auto.coverage, technical: auto.technical, financial: auto.financial }));
-    const dec = D.decide({ cov, sel, pit, res, gov, p: S.econ });
-    const scen = ['bear', 'bull'].map(k => { const r = D.evaluateStrategies(Object.assign({}, S.econ, D.PRESETS[k]), ctx); const b = D.best(r); return { k, name: b.npv > 0 ? b.name : 'Continue with existing', npv: b.npv }; });
-    X = { ex, ve, cov, keys: new Set(keys), sel, pit, ctx, res, top, auto, gov, dec, scen };
+    const links = D.linkTest(S.links);
+    const walk = D.walkAway(S.walk, S.terms, pit.failed === 0);
+    const ctx = context(pit, links, sel, walk);
+    const econ = D.evaluateStrategies(S.econ, ctx);
+    const auto = D.autoGates({ sponsors: S.sponsors, choice: econ.choice, pit, links });
+    const statuses = Object.assign({}, S.gates, { sponsor: auto.sponsor, technical: auto.technical, financial: auto.financial });
+    const gov = D.evaluateGovernance(statuses, econ.choice.vendor);
+    const stg = D.stages({ disc: Object.assign({ coverage: cov.rows.length > 0 }, S.disc), sponsors: S.sponsors, statuses, terms: S.terms, pit, links, econ, walk });
+    const dec = D.decide({ cov, pit, links, econ, gov, p: S.econ, walk });
+    const scen = [['If the vendor history passes', S.econ, Object.assign({}, ctx, { clean: true, walk: walk.list.length > (pit.failed ? 1 : 0) })]]
+      .concat(['venue', 'archive'].map(k => [D.PRESETS[k].label, Object.assign({}, S.econ, D.PRESETS[k].set), ctx]))
+      .map(([label, p, c]) => ({ label, name: D.evaluateStrategies(p, c).choice.name }));
+    X = { ex, ve, cov, keys: new Set(keys), sel, pit, links, walk, ctx, econ, auto, statuses, gov, stg, dec, scen };
   }
 
   /* ---------- small UI pieces ---------- */
   const statusChip = s => {
-    const m = { approved: ['ok', 'Approved'], failed: ['bad', 'Failed'], pending: ['wait', 'Pending'], 'not started': ['na', 'Not started'] }[s] || ['na', s];
+    const m = { approved: ['ok', 'Approved'], failed: ['bad', 'Failed'], pending: ['wait', 'Pending'], 'not started': ['na', 'Not started'], 'not needed': ['na', 'Not needed'] }[s] || ['na', s];
     return `<span class="chip ${m[0]}">${m[1]}</span>`;
   };
-  const verdictText = v => ({ blocked: 'Cannot proceed', waiting: 'Awaiting approvals', ready: 'Cleared for procurement' }[v]);
-  const verdictCls = v => ({ blocked: 'bad', waiting: 'wait', ready: 'ok' }[v]);
+  const verdictText = v => ({ blocked: 'Cannot proceed', waiting: 'Awaiting approvals', ready: 'Cleared for procurement', extend: 'No vendor purchase' }[v]);
+  const verdictCls = v => ({ blocked: 'bad', waiting: 'wait', ready: 'ok', extend: 'na' }[v]);
+  const stChip = (st, txt) => `<span class="chip ${st === 'na' ? 'na' : st}">${esc(txt)}</span>`;
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 1800); }
   async function copy(text, what) {
     try { await navigator.clipboard.writeText(text); toast(what + ' copied'); }
@@ -52,28 +64,24 @@
 
   /* ---------- Overview ---------- */
   function vOverview() {
-    const { cov, sel, pit, dec, gov, res, scen } = X, t = cov.totals;
-    const answers = ['Buy', 'Build', 'Continue with existing'];
-    const on = a => dec.choice ? (a === 'Buy' && (dec.choice.answer === 'Buy' || dec.choice.id === 'hybrid')) || (a === 'Build' && (dec.choice.id === 'build' || dec.choice.id === 'hybrid')) || (a === 'Continue with existing' && dec.choice.id === 'extend') : a === 'Continue with existing';
-    const maxAbs = Math.max(...res.map(r => Math.abs(r.npv)), 1);
-    const pipe = [
-      ['Discovery', 'Vendor profiled', 'ok'],
-      ['Coverage', pct(t.coverage) + ' already held', 'ok'],
-      ['Technical validation', pit.defects ? pit.defects + ' events defective' : 'All events pass', pit.defects ? 'bad' : 'ok'],
-      ['Financial case', dec.choice ? dec.choice.name + ' ' + M(dec.choice.npv) : 'No positive NPV', dec.choice ? 'ok' : 'bad'],
-      ['Approvals', gov.approved + ' of ' + gov.mandatory + ' mandatory', gov.failed.length ? 'bad' : gov.pending.length ? 'wait' : 'ok'],
-      ['Procurement', verdictText(gov.verdict), verdictCls(gov.verdict)],
-    ];
+    const { cov, sel, pit, links, dec, gov, econ, scen, stg, walk } = X, t = cov.totals, ch = econ.choice, p = S.econ;
+    const on = a => a === 'Buy' ? ch.vendor : a === 'Build' ? ch.id === 'build' || ch.id === 'hybrid' : ch.id === 'extend';
+    const vend = econ.opts.filter(o => o.id !== 'extend');
+    const maxV = Math.max(...vend.map(o => Math.max(o.vsExtend.dv, o.vsExtend.need, 1)));
+    const pipe = stg.map(s => [s.n + ' ' + s.name, s.out, s.state]).concat([['Approvals', gov.approved + ' of ' + gov.mandatory + ' mandatory', gov.failed.length ? 'bad' : gov.pending.length ? 'wait' : 'ok'], ['Live data', 'Separate decision, after history passes', 'na']]);
+    const line = gov.verdict === 'extend'
+      ? (ch.id === 'build' ? 'Build in-house; the vendor is not needed.' : 'Stay with Extend, keep building our identifier layer and point-in-time archive, and record why.')
+      : dec.blockers.length ? dec.blockers.join(' · ') : 'Every mandatory gate is approved.';
     return `<div class="wrap band">
       <div class="hero">
-        <section class="verdict ${dec.choice ? '' : 'none'}" aria-labelledby="rec">
-          <p class="k">Recommended strategy for this dataset</p>
+        <section class="verdict ${ch.vendor || ch.id === 'build' ? '' : 'none'}" aria-labelledby="rec">
+          <p class="k">Recommendation</p>
           <h1 id="rec">${esc(dec.headline)}</h1>
-          <div class="answers" aria-label="Buy, build or continue">${answers.map(a => `<span class="${on(a) ? 'on' : ''}">${a}</span>`).join('')}</div>
+          <div class="answers" aria-label="Buy, build or continue">${['Buy', 'Build', 'Continue with existing'].map(a => `<span class="${on(a) ? 'on' : ''}">${a}</span>`).join('')}</div>
           <ul>${dec.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
-          <div class="gate-line"><span class="chip ${verdictCls(gov.verdict)}">${verdictText(gov.verdict)}</span><span>${dec.blockers.length ? esc(dec.blockers.join(' · ')) : 'Every mandatory gate is approved.'}</span></div>
+          <div class="gate-line"><span class="chip ${verdictCls(gov.verdict)}">${verdictText(gov.verdict)}</span><span>${esc(line)}</span></div>
           <div class="row"><button class="btn pri" data-copy="memo" type="button">Copy decision memo</button>
-          <span class="scen">Scenario check: ${scen.map(s => `<span>${s.k === 'bear' ? 'Bear' : 'Bull'} case → <b>${esc(s.name)}</b></span>`).join(' · ')}</span></div>
+          <span class="scen">${scen.map(s => `<span>${esc(s.label)} → <b>${esc(s.name)}</b></span>`).join(' · ')}</span></div>
         </section>
         <aside class="panel profile" aria-label="Vendor profile">
           <h2>Vendor profile</h2>
@@ -82,52 +90,42 @@
             <dt>Asset classes</dt><dd>${esc(t.assets.join(', '))}</dd>
             <dt>Historical coverage</dt><dd>${t.historyYears} years (${t.years[0]}–${t.years[1]})</dd>
             <dt>Exchanges</dt><dd>${t.vendorExchanges}</dd>
-            <dt>Evaluation fee</dt><dd>${M(S.econ.evalFee)} <span class="note">sunk</span></dd>
+            <dt>Evaluation fee</dt><dd>${M(p.evalFee)} capped, ${p.evalCredit}% credited</dd>
             <dt>Existing coverage</dt><dd>${pct(t.coverage)}</dd>
             <dt>Business-unit sponsors</dt><dd>${S.sponsors.filter(s => s.status !== 'declined').length}</dd>
-            <dt>Evaluation status</dt><dd>${gov.verdict === 'ready' ? 'Ready to contract' : 'In progress'}</dd>
+            <dt>Evaluation status</dt><dd>${gov.verdict === 'ready' ? 'Ready to contract' : walk.any ? 'Walk-away condition met' : 'In progress'}</dd>
           </dl>
+          <p class="note" style="margin-top:12px">Built in every scenario, central budget: identifier layer on open standards and our own point-in-time archive, ${M(p.central)} one-time plus ${M(p.centralRun)} a year.</p>
         </aside>
       </div>
-      <div class="pipe" aria-label="Evaluation pipeline">${pipe.map(p => `<div class="${p[2]}"><b>${p[0]}</b><span>${esc(p[1])}</span></div>`).join('')}</div>
+      <div class="pipe" aria-label="Decision points">${pipe.map(q => `<div class="${q[2]}"><b>${esc(q[0])}</b><span>${esc(q[1])}</span></div>`).join('')}</div>
       <div class="mods">
         <a class="mod" href="#coverage"><span class="k">Coverage &amp; overlap <span>Open</span></span>
-          <span class="num">${pct(sel.shareOfVendor)}</span><span>of the vendor universe is genuinely incremental and in scope, across ${sel.exchanges} exchanges. ${t.newExchanges} exchanges are entirely new to the firm.</span>
-          <div class="stack-bar" style="height:12px;margin-top:4px"><div class="sb-held" style="width:${t.coverage * 100}%"></div><div class="sb-gap" style="width:${(t.incIY - sel.iy) / Math.max(t.vendorIY, 1) * 100}%"></div><div class="sb-new in" style="width:${sel.shareOfVendor * 100}%"></div></div></a>
-        <a class="mod" href="#point-in-time"><span class="k">Point-in-time validator <span>Open</span></span>
-          <span class="num ${pit.defects ? 'bad' : 'ok'}">${(pit.accuracy * 100).toFixed(1)}%</span><span>of ${pit.total} dated checks match what was knowable. ${pit.counts.lookahead} look-ahead, ${pit.counts.mapping} mapping and ${pit.counts.restatement} restatement failures.</span></a>
-        <a class="mod" href="#economics"><span class="k">Economics &amp; decision <span>Open</span></span>
-          <div class="mini">${res.map(r => `<div><span>${r.name}</span><span style="position:relative;height:8px"><i style="position:absolute;${r.npv >= 0 ? 'left:50%' : 'right:50%'};width:${Math.abs(r.npv) / maxAbs * 50}%;height:8px;background:${SCOL[r.id]}"></i><i style="position:absolute;left:50%;top:-3px;height:14px;width:1px;background:#50606d"></i></span><em>${M(r.npv)}</em></div>`).join('')}</div>
-          <span class="note">${S.econ.horizon}-year NPV at ${S.econ.rate}%</span></a>
-        <a class="mod" href="#governance"><span class="k">Governance <span>Open</span></span>
-          <span class="num">${gov.approved}/${gov.mandatory}</span><span>mandatory gates approved. ${gov.failed.length ? gov.failed.length + ' failed: ' + esc(gov.failed.map(g => g.name).join(', ')) + '.' : 'No gate has failed.'}</span></a>
+          <span class="num">${pct(t.coverage)}</span><span>of the vendor's venue and history coverage is already held. ${pct(sel.shareOfVendor)} is new and in scope for a selective buy, across ${sel.exchanges} exchanges.</span></a>
+        <a class="mod" href="#point-in-time"><span class="k">Validation <span>Open</span></span>
+          <span class="num ${pit.failed ? 'bad' : 'ok'}">${pit.failed ? 'Hindsight' : 'Clean'}</span><span>${pit.failed ? pit.defects + ' of ' + D.EVENTS.length + ' events show hindsight, which fails the test outright.' : 'No hindsight across ' + pit.total + ' dated checks.'} ${links.pass} of ${links.rows.length} link types pass; ${links.inconclusive} inconclusive.</span></a>
+        <a class="mod" href="#economics"><span class="k">Money test against Extend <span>Open</span></span>
+          <div class="mini">${vend.map(o => `<div><span>${o.name}</span><span style="position:relative;height:8px;background:var(--p2)"><i style="position:absolute;left:0;width:${Math.max(0, o.vsExtend.dv) / maxV * 100}%;height:8px;background:${o.eligible ? SCOL[o.id] : 'var(--dim)'}"></i><i style="position:absolute;left:${Math.min(100, Math.max(0, o.vsExtend.need) / maxV * 100)}%;top:-3px;height:14px;width:2px;background:var(--ink)"></i></span><em class="${o.eligible && o.vsExtend.pass ? 'ok' : o.eligible ? 'bad' : ''}">${o.eligible ? (o.vsExtend.pass ? 'Clears' : 'Short') : 'Excluded'}</em></div>`).join('')}</div>
+          <span class="note">Bar: extra countable value. Tick: ${p.hurdle}× the extra cost.</span></a>
+        <a class="mod" href="#governance"><span class="k">Governance &amp; vendor terms <span>Open</span></span>
+          <span class="num">${gov.approved}/${gov.mandatory}</span><span>mandatory gates approved. ${walk.any ? walk.list.length + ' walk-away condition' + (walk.list.length > 1 ? 's' : '') + ' met.' : 'No walk-away condition met.'}</span></a>
       </div>
     </div>`;
   }
 
   function memo() {
-    const { cov, sel, pit, dec, gov, res, scen } = X;
-    const L = [];
-    L.push('DataIQ decision memo: Global Market Data Provider');
-    L.push('');
-    L.push('Recommendation: ' + dec.headline + (dec.choice ? ' (' + dec.choice.answer + ')' : '') + '. Procurement status: ' + verdictText(gov.verdict).toLowerCase() + '.');
-    L.push('');
-    L.push('Why');
+    const { cov, pit, links, dec, gov, econ, scen, walk } = X, p = S.econ;
+    const L = ['DataIQ decision memo: Global Market Data Provider', ''];
+    L.push('Recommendation: ' + dec.headline + '. Status: ' + verdictText(gov.verdict).toLowerCase() + '.', '', 'Why');
     dec.reasons.forEach(r => L.push('- ' + r));
-    L.push('');
-    L.push('Strategy comparison (' + S.econ.horizon + '-year NPV at ' + S.econ.rate + '%, $ thousands)');
-    res.slice().sort((a, b) => b.npv - a.npv).forEach(r => L.push('- ' + r.name + ': NPV ' + M(r.npv) + '; one-time ' + M(r.oneTime) + '; run ' + M(r.run) + '/yr; break-even research value ' + (isFinite(r.hurdle) ? M(r.hurdle) + '/yr' : 'n/a')));
-    L.push('');
-    L.push('What would change the decision');
-    scen.forEach(s => L.push('- ' + (s.k === 'bear' ? 'Bear' : 'Bull') + ' case: ' + s.name));
-    if (pit.defects) L.push('- Vendor remediation of ' + pit.defects + ' point-in-time defects (currently ' + (pit.accuracy * 100).toFixed(1) + '% accuracy)');
-    L.push('');
-    L.push('Open items');
-    if (!dec.blockers.length) L.push('- None');
-    dec.blockers.forEach(b => L.push('- ' + b));
-    L.push('');
-    L.push('Coverage: ' + pct(cov.totals.coverage) + ' already held; in-scope incremental ' + pct(sel.shareOfVendor) + ' of the vendor universe. Evaluation fee of ' + M(S.econ.evalFee) + ' is sunk and excluded.');
-    L.push('Figures are illustrative.');
+    L.push('', 'Money test (' + p.hurdle + '× hurdle, $ thousands a year, ' + p.horizon + '-year average)');
+    econ.opts.forEach(o => L.push('- ' + o.name + ': cost ' + M(o.cost) + ', countable value ' + M(o.value) + (o.id === 'extend' ? ' (default)' : o.eligible ? '; vs Extend needs ' + M(o.vsExtend.need) + ', delivers ' + M(o.vsExtend.dv) + (o.vsExtend.pass ? ' (clears)' : ' (short)') : '; excluded: ' + o.why)));
+    L.push('', 'What would change the decision');
+    scen.forEach(s => L.push('- ' + s.label + ': ' + s.name));
+    if (walk.any) { L.push('', 'Walk-away conditions met'); walk.list.forEach(w => L.push('- ' + w)); }
+    if (dec.blockers.length) { L.push('', 'Open items'); dec.blockers.forEach(b => L.push('- ' + b)); }
+    L.push('', 'Coverage: ' + pct(cov.totals.coverage) + ' already held. Hindsight: ' + (pit.failed ? 'found in ' + pit.defects + ' events' : 'none') + '. Link types passing: ' + links.pass + ' of ' + links.rows.length + '.');
+    L.push('Evaluation fee ' + M(p.evalFee) + ' tracked separately. Alpha noted, not counted. Figures are illustrative.');
     return L.join('\n');
   }
 
@@ -179,12 +177,12 @@
     const gapOther = t.incIY - sel.iy;
     return `<div class="wrap band">
       <h1>${t.vendorIY ? pct(t.coverage) + ' of this dataset is already in-house' : 'Load two coverage files to compare'}</h1>
-      <p class="lead">Coverage is measured in instrument-years: instruments covered times years of history, for every exchange, asset class and instrument type. Upload your own files or edit the samples; columns are exchange, mic, region, asset_class, instrument_type, start_year, end_year, instruments.</p>
+      <p class="lead">Coverage is measured in instrument-years: instruments covered times years of history, for every exchange, asset class and instrument type. Venue and history coverage is also sold by incumbents, so this is the discovery check, not the case for buying: what could be new is dated links between related instruments, tested on the Validation page. Columns are exchange, mic, region, asset_class, instrument_type, start_year, end_year, instruments.</p>
       <div class="ups">${upCard('ex')}${upCard('ve')}</div>
       <div class="figs">
         <div class="fig"><p class="k">What do we already have?</p><span class="num">${fmtN(t.overlapIY)}</span><p>instrument-years duplicated in-house: ${pct(t.coverage)} of the vendor universe.</p></div>
         <div class="fig m"><p class="k">What is missing?</p><span class="num">${fmtN(t.incIY)}</span><p>${pct(t.vendorIY ? t.incIY / t.vendorIY : 0)} of the universe: ${fmtN(t.newIY)} on venues or asset classes we lack, ${fmtN(t.partialIY)} as history or breadth gaps.</p></div>
-        <div class="fig a"><p class="k">What is genuinely incremental?</p><span class="num ok">${fmtN(sel.iy)}</span><p>${pct(sel.shareOfVendor)} of the universe in scope: ${sel.slices} slices on ${sel.exchanges} exchanges. Click map cells to change scope.</p></div>
+        <div class="fig a"><p class="k">What is genuinely incremental?</p><span class="num ok">${fmtN(sel.iy)}</span><p>${pct(sel.shareOfVendor)} of the universe in scope: ${sel.slices} slices on ${sel.exchanges} exchanges. Click map cells to change the selective scope.</p></div>
       </div>
       <div class="stack-bar" aria-label="Vendor universe split">
         <div class="sb-held" style="width:${t.coverage * 100}%">Already held ${pct(t.coverage)}</div>
@@ -214,7 +212,7 @@
     <div class="wrap band">
       <div class="filters"><h2>Incremental slices</h2>
         <div class="row"><button class="btn sm" type="button" data-scope="new">New venues only (default)</button><button class="btn sm" type="button" data-scope="all">All gaps</button><button class="btn sm" type="button" data-scope="none">Clear</button></div></div>
-      <p class="lead">Scope sets the selective-buy and hybrid strategies in the economics model. ${gaps.length} slices have a gap.</p>
+      <p class="lead">Scope sets what a selective buy would license. ${gaps.length} slices have a gap.</p>
       <div class="scroll" style="margin-top:12px"><table class="stack"><thead><tr><th>In scope</th><th>Exchange</th><th>Asset class</th><th>Gap</th><th class="r">Instrument-years</th></tr></thead><tbody>
       ${gaps.map(r => `<tr><td><input type="checkbox" data-sel="${esc(r.key)}" ${X.keys.has(r.key) ? 'checked' : ''} aria-label="Include ${esc(r.exchange + ' ' + r.asset)}"></td><td>${esc(r.exchange)}</td><td>${esc(r.asset)}</td><td>${esc(r.reasons.map(x => x.text).join(', '))}</td><td class="r">${r.inc.toLocaleString('en-US')}</td></tr>`).join('')}
       </tbody></table></div>
@@ -268,7 +266,8 @@
       <div class="find ${cls}"><h3>${esc(title)}</h3><p>${esc(body)}</p></div>`;
   }
 
-  function vPit() {
+  const vPit = () => vPitCore() + linksHTML();
+  function vPitCore() {
     const { pit } = X, ev = evById(S.ev), pe = pit.perEvent.find(p => p.id === ev.id);
     const [a, b] = ev.window, total = D.daysBetween(a, b);
     const asof = S.asof[ev.id] || ev.probe;
@@ -276,8 +275,8 @@
     const failing = pit.checks.filter(c => D.CATS[c.cat].fail && (S.logEv === 'all' || c.event === S.logEv));
     const catRows = [['lookahead', 'Look-ahead bias'], ['mapping', 'Incorrect historical mappings'], ['restatement', 'Silent restatements'], ['survivorship', 'Survivorship gaps'], ['breach', 'Latency breaches'], ['mismatch', 'Other value mismatches'], ['latency', 'Lags within tolerance (pass)']];
     return `<div class="wrap band">
-      <h1>Did the vendor know it then?</h1>
-      <p class="lead">A backtest on any date may only use what was knowable that day. We hold a point-in-time record for six corporate events and replay the vendor's history against it. Switch each vendor history between incorrect and correct to see the validator respond.</p>
+      <h1>No hindsight: did the vendor know it then?</h1>
+      <p class="lead">A backtest on any date may only use what was knowable that day. We hold a point-in-time record for six corporate events and replay the vendor's history against it. Any undisclosed hindsight fails the test outright, which removes every vendor option. Switch each vendor history between incorrect and correct to see the validator respond.</p>
       <div class="pit">
         <div class="evs" role="list">${D.EVENTS.map(e => { const p = pit.perEvent.find(x => x.id === e.id); return `<button type="button" role="listitem" class="evb" data-ev="${e.id}" aria-current="${e.id === ev.id}"><b>${esc(e.title)}</b><small>${esc(e.entity)} · ${p.mode === 'pit' ? 'correct history' : p.mode === 'uploaded' ? 'uploaded history' : 'incorrect history'}</small>${evChip(p)}</button>`; }).join('')}</div>
         <section class="detail" aria-labelledby="evt">
@@ -298,7 +297,7 @@
       </div>
     </div>
     <div class="wrap band">
-      <div class="filters"><h2>Validation suite</h2>
+      <div class="filters"><h2>Hindsight test log</h2>
         <div class="row">
           <label class="k" for="tol">Latency tolerance (days)</label><input type="number" id="tol" min="0" max="30" value="${S.tol}" style="width:80px">
           <label class="btn sm" for="f-pit">Upload vendor history</label><input class="sr" type="file" id="f-pit" accept=".csv,text/csv">
@@ -310,7 +309,7 @@
         <div class="panel">
           <div class="acc"><span class="num ${pit.defects ? 'bad' : 'ok'}">${(pit.accuracy * 100).toFixed(1)}%</span><span class="k">validation accuracy<br>${pit.total - pit.failed} of ${pit.total} checks</span></div>
           <div class="cats">${catRows.map(([k, l]) => `<div><span>${l}</span><b class="${pit.counts[k] && D.CATS[k].fail ? 'bad' : ''}">${pit.counts[k]}</b></div>`).join('')}</div>
-          <p class="note" style="margin-top:12px">Technical gate needs 95% accuracy and zero look-ahead, mapping, restatement or survivorship defects.</p>
+          <p class="note" style="margin-top:12px">Any failed check fails the test outright. Corrections must be logged and versioned.</p>
         </div>
         <div>
           <h3>Failures by event</h3>
@@ -323,20 +322,47 @@
     </div>`;
   }
 
-  /* ---------- Economics ---------- */
+  /* ---------- Validation: link accuracy & real gain ---------- */
+  const pc = x => (x * 100).toFixed(1) + '%';
+  function linksHTML() {
+    const L = X.links;
+    const oc = { pass: ['ok', 'Pass'], fail: ['bad', 'Fail'], inconclusive: ['wait', 'Inconclusive'] };
+    const num = (r, f, w) => `<input type="number" min="0" step="1" data-link="${r.id}" data-f="${f}" value="${esc(r[f])}" aria-label="${esc(r.name + ' ' + f)}" style="width:${w || 84}px">`;
+    return `<div class="wrap band">
+      <div class="filters"><h2>Accuracy and real gain by link type</h2><button class="btn sm" type="button" id="reset-links">Reset sample results</button></div>
+      <p class="lead">Blind sample weighted to hard cases. For each link type: how many vendor links are right (precision) and how many true links it finds (recall), judged on the low end of the 95% confidence range against targets agreed before testing. Inconclusive means more data, never an automatic pass. Only correct links our data and providers miss count as real gain; links nothing can check are not paid for.</p>
+      <div class="figs">
+        <div class="fig a"><p class="k">Value in link types that pass with real gain</p><span class="num ${L.passWeight ? 'ok' : 'bad'}">${pct(L.passWeight)}</span><p>${L.pass} pass, ${L.inconclusive} inconclusive, ${L.fail} fail. This share sets what Hybrid, Selective and Buy all deliver.</p></div>
+        <div class="fig"><p class="k">New correct links</p><span class="num">${L.newLinks.toLocaleString('en-US')}</span><p>in passing types that our data and current providers miss.</p></div>
+        <div class="fig m"><p class="k">Links not paid for</p><span class="num">${L.unpaid.toLocaleString('en-US')}</span><p>could not be checked against exchange or clearing-house notices.</p></div>
+      </div>
+      <div class="scroll" style="margin-top:18px"><table class="links"><thead><tr><th>Link type</th><th>Targets<br>precision / recall</th><th>Vendor links checked</th><th>Correct</th><th>True links in sample</th><th class="r">Precision<br>low end</th><th class="r">Recall<br>low end</th><th>Result</th><th>Already have</th><th class="r">Real gain</th><th>Unchecked</th><th>Value weight</th></tr></thead><tbody>
+      ${L.rows.map(r => `<tr><td><b>${esc(r.name)}</b></td><td class="nw">${num(r, 'pt', 64)} / ${num(r, 'rt', 64)}</td><td>${num(r, 'checked')}</td><td>${num(r, 'correct')}</td><td>${num(r, 'gold')}</td>
+        <td class="r ${r.P[0] * 100 >= r.pt ? 'ok' : r.P[1] * 100 < r.pt ? 'bad' : ''}">${pc(r.precision)}<br><span class="note">≥ ${pc(r.P[0])}</span></td>
+        <td class="r ${r.R[0] * 100 >= r.rt ? 'ok' : r.R[1] * 100 < r.rt ? 'bad' : ''}">${pc(r.recall)}<br><span class="note">≥ ${pc(r.R[0])}</span></td>
+        <td><span class="chip ${oc[r.outcome][0]}">${oc[r.outcome][1]}</span></td><td>${num(r, 'have')}</td><td class="r">${r.gain.toLocaleString('en-US')}<br><span class="note">${pct(r.gainShare)}</span></td><td>${num(r, 'unchecked', 70)}</td><td>${num(r, 'weight', 64)}</td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="note" style="margin-top:10px">Sample results are illustrative. Option-to-underlying links carry the strictest target because a wrong link silently contaminates research; add sample size to resolve an inconclusive type.</p>
+    </div>`;
+  }
+
+  /* ---------- Money test ---------- */
   const FIELDS = [
-    ['Value', [['research', 'Research value', '$k/yr, full incremental set', 100, true, 0, 8000], ['prob', 'Probability value is realised', '%', 5, true, 0, 100], ['horizon', 'Horizon', 'years', 1], ['rate', 'Discount rate', '%', 0.5]]],
-    ['Vendor', [['feeAll', 'Licence, full dataset', '$k/yr', 50, true, 0, 4000], ['selMarkup', 'Carve-out price markup', '× per unit of scope', 0.1], ['selFloor', 'Carve-out minimum', '% of full licence', 5], ['exch', 'Exchange fees', '$k/yr, all venues', 25], ['integ', 'Integration', '$k one-time', 25], ['ops', 'Operations', '$k/yr', 25], ['ttv', 'Time to value', 'months', 1], ['remed', 'Remediation per defective event', '$k one-time', 5]]],
-    ['Build', [['build', 'Engineering build', '$k one-time', 100], ['buildRun', 'Run team', '$k/yr', 50], ['buildMonths', 'Build time', 'months', 1], ['direct', 'Direct venue feeds', '$k/yr', 25], ['backfill', 'History purchase', '$k one-time', 50]]],
-    ['Existing provider', [['existing', 'Legacy feed cost retirable', '$k/yr', 50], ['parallel', 'Parallel run before retiring', 'months', 1], ['extFee', 'Extension fee', '$k/yr', 25], ['extShare', 'Gap the extension covers', '% of incremental value', 5], ['extMonths', 'Extension lead time', 'months', 1]]],
-    ['Sunk', [['evalFee', 'Evaluation fee', '$k, excluded from the decision', 10]]],
+    ['Countable value', [['hours', 'Researcher hours saved', 'hours a month', 10, true, 0, 600], ['rate', 'Loaded cost of an hour', '$', 5], ['errors', 'Data errors avoided', 'a year', 1], ['errCost', 'Cost of an error', '$k each', 5], ['blocked', 'Blocked research unlocked', 'projects a year', 1], ['blockedVal', 'Value per project', '$k, agreed with sponsors', 5], ['alpha', 'Alpha upside', '$k a year, noted, not counted', 50]]],
+    ['Model', [['hurdle', 'Hurdle multiple', '× the extra cost', 0.1], ['horizon', 'Horizon', 'years', 1], ['extendShare', 'Gap Extend can fill', '% of countable value', 5], ['archive', 'Needed history already in our archives', '%', 5, true, 0, 100], ['engineers', 'Engineers available for Build', '1 = yes, 0 = no', 1]]],
+    ['Extend existing', [['extFee', 'Incumbent extension fees', '$k a year', 10], ['mapping', 'Internal mapping for gaps', '$k a year', 10], ['venue', 'Extra incumbent venue costs', '$k a year', 10, true, 0, 500]]],
+    ['Build', [['buildEng', 'Engineering build', '$k one-time', 50], ['buildRun', 'Run team', '$k a year', 10], ['archiveFiles', 'Archived exchange files', '$k a year', 5]]],
+    ['Hybrid', [['histFull', 'Vendor history, full price', '$k one-time; we buy only what we cannot rebuild', 50], ['updateFee', 'Yearly update fee', '$k a year', 10], ['integ', 'Integration', '$k one-time', 25], ['exch', 'Exchange fees', '$k a year', 10]]],
+    ['Selective buy', [['selFee', 'Named-slice subscription', '$k a year', 10], ['idMap', 'Mapping to vendor identifiers', '$k a year', 10]]],
+    ['Buy all', [['allFee', 'Full licence', '$k a year', 50], ['allExch', 'Exchange fees, all venues', '$k a year', 10], ['allOps', 'Operations', '$k a year', 10]]],
+    ['Outside the comparison', [['central', 'Identifier layer and archive', '$k one-time, central budget, every scenario', 25], ['centralRun', 'Its running cost', '$k a year', 10], ['evalFee', 'Evaluation fee', '$k, capped, tracked separately', 10], ['evalCredit', 'Fee credited to a purchase', '%', 5]]],
   ];
   function vEcon() {
     return `<div class="wrap band">
       <div id="econ-head"></div>
       <div class="econ">
         <form class="inputs" id="econ-form" onsubmit="return false">
-          <div class="row"><div class="seg" role="group" aria-label="Scenario presets">${['base', 'bear', 'bull'].map(k => `<button type="button" data-preset="${k}" aria-pressed="${S.preset === k}">${k[0].toUpperCase() + k.slice(1)} case</button>`).join('')}</div></div>
+          <div class="seg" role="group" aria-label="Scenarios" style="flex-wrap:wrap">${Object.entries(D.PRESETS).map(([k, v]) => `<button type="button" data-preset="${k}" aria-pressed="${S.preset === k}">${esc(v.label)}</button>`).join('')}</div>
           ${FIELDS.map(([g, fs]) => `<fieldset><legend>${g}</legend>${fs.map(([k, l, u, st, rng, mn, mx]) => `<div class="f"><label for="in-${k}">${l}<small>${u}</small></label><input type="number" id="in-${k}" data-p="${k}" step="${st}" min="0" value="${S.econ[k]}">${rng ? `<input type="range" data-p="${k}" data-r="1" min="${mn}" max="${mx}" step="${st}" value="${S.econ[k]}" aria-label="${l}">` : ''}</div>`).join('')}</fieldset>`).join('')}
         </form>
         <div class="out" id="econ-out"></div>
@@ -344,82 +370,113 @@
     </div>`;
   }
   function econOut() {
-    const { res, dec, ctx, sel, pit } = X, p = S.econ;
-    const top = dec.top, choice = dec.choice;
-    $('#econ-head').innerHTML = `<h1>${choice ? esc(choice.name) + ' clears the bar by ' + M(choice.npv) : 'No option clears the bar: continue with what we have'}</h1>
-      <p class="lead">${choice ? 'Over ' + p.horizon + ' years at ' + p.rate + '%, ' + esc(choice.name.toLowerCase()) + ' needs ' + M(choice.hurdle) + ' a year of research value to break even; the model assumes ' + M(p.research) + ' at ' + p.prob + '% probability. Runner-up: ' + esc(dec.second.name.toLowerCase()) + ' at ' + M(dec.second.npv) + '.' : 'The best option, ' + esc(top.name.toLowerCase()) + ', loses ' + M(-top.npv) + '. It would need ' + M(top.hurdle) + ' a year of research value.'}${dec.close ? ' The top two are within 10% of each other: treat this as a close call.' : ''}</p>`;
-    const maxAbs = Math.max(...res.map(r => Math.abs(r.npv)), 1);
-    const sens = D.sensitivity(p, ctx, top.id, 0.25);
-    const sMax = Math.max(...sens.map(s => Math.max(Math.abs(s.lo - s.base), Math.abs(s.hi - s.base))), 1);
-    const wName = id => id === 'none' ? 'continue with existing' : D.STRATS.find(s => s.id === id).name.toLowerCase();
-    const flipTxt = s => { const base = top.npv > 0 ? top.id : 'none'; const f = []; if (s.loWinner !== base) f.push('−25% → ' + wName(s.loWinner)); if (s.hiWinner !== base) f.push('+25% → ' + wName(s.hiWinner)); return f.length ? `<small class="flip">Decision flips: ${f.join('; ')}</small>` : `<small>${M(s.lo)} to ${M(s.hi)}</small>`; };
+    const { econ, ctx, links, sel } = X, p = S.econ, ch = econ.choice, ext = econ.extend, V0 = econ.V0;
+    const passed = econ.steps.filter(s => s.pass).pop();
+    $('#econ-head').innerHTML = `<h1>${ch.id === 'extend' ? 'Stay with Extend existing' : esc(ch.name) + ' clears the ' + p.hurdle + '× money test'}</h1>
+      <p class="lead">${passed ? esc(ch.name) + ' costs ' + M(passed.dc) + ' a year more than ' + esc(passed.from.name.toLowerCase()) + ', so it must deliver ' + M(passed.need) + ' of countable value; it delivers ' + M(passed.dv) + '.' : 'Extend is the default. No pricier option is both eligible and earns ' + p.hurdle + '× its extra cost in countable value.'} Countable value is researcher time, errors avoided and blocked research unlocked; engineering is already inside each option's cost, and alpha is noted but not counted.</p>`;
+    const vend = econ.opts.filter(o => o.id !== 'extend');
+    const maxV = Math.max(...vend.map(o => Math.max(Math.abs(o.vsExtend.dv), o.vsExtend.need, 1)));
+    const flips = D.flips(p, ctx);
+    const fv = f => f.unit === '×' ? f.hit.value.toFixed(2) + '×' : f.unit === '%' ? Math.round(f.hit.value) + '%' : f.unit.startsWith('$') ? M(f.hit.value) : Math.round(f.hit.value) + ' ' + f.unit;
+    const now = f => f.unit === '×' ? f.now + '×' : f.unit === '%' ? f.now + '%' : f.unit.startsWith('$') ? M(f.now) : f.now + ' ' + f.unit;
+    const c = econ.ceiling;
     $('#econ-out').innerHTML = `
-      <section><h2>Net present value by strategy</h2>
-        <div class="npv" style="margin-top:14px">${res.map(r => `<div class="nr ${choice && r.id === choice.id ? 'top' : ''}"><b>${r.name}</b><span class="tr"><span class="z" style="left:50%"></span><i style="${r.npv >= 0 ? 'left:50%' : 'right:50%'};width:${Math.abs(r.npv) / maxAbs * 50}%;background:${SCOL[r.id]}"></i></span><em class="${r.npv < 0 ? 'bad' : ''}">${M(r.npv)}</em></div>`).join('')}</div>
+      <section><h2>Step up from the cheapest option that passes</h2>
+        <div class="ladder">${(() => { const el = econ.opts.filter(o => o.eligible).sort((a, b) => a.cost - b.cost); return `<div class="lr"><span class="chip ok">Start</span><span><b>${esc(el[0].name)}</b>: the cheapest eligible option, ${M(el[0].cost)} a year</span></div>`; })()}
+        ${econ.steps.map(s => `<div class="lr"><span class="chip ${s.pass ? 'ok' : 'bad'}">${s.pass ? 'Clears' : 'Short'}</span><span><b>${esc(s.to.name)}</b> vs ${esc(s.from.name.toLowerCase())}: ${s.dc >= 0 ? M(s.dc) + ' a year more' : M(-s.dc) + ' a year less'}, ${s.dv > 0 ? 'needs ' + M(Math.max(0, s.need)) + ', delivers ' + M(s.dv) : 'adds no countable value'}</span></div>`).join('')}
+        ${econ.opts.filter(o => !o.eligible).map(o => `<div class="lr"><span class="chip na">Excluded</span><span><b>${esc(o.name)}</b>: ${esc(o.why)}</span></div>`).join('')}</div>
       </section>
-      <section class="scroll"><table class="stack"><thead><tr><th>Strategy</th><th class="r">One-time</th><th class="r">Run / yr</th><th class="r">PV cost</th><th class="r">PV value</th><th class="r">Break-even value / yr</th><th class="r">Payback</th><th class="r">Live in</th></tr></thead><tbody>
-        ${res.map(r => `<tr><td><b style="color:${SCOL[r.id]}">${r.name}</b><br><span class="note">${esc(r.note)}</span></td><td class="r">${M(r.oneTime)}</td><td class="r">${M(r.run)}</td><td class="r">${M(r.pvCost)}</td><td class="r">${M(r.pvValue)}</td><td class="r">${isFinite(r.hurdle) ? M(r.hurdle) : 'n/a'}</td><td class="r">${r.payback ? r.payback + ' mo' : 'beyond horizon'}</td><td class="r">${r.ttv} mo</td></tr>`).join('')}
+      <section><h2>Extra countable value against Extend</h2><p class="lead" style="margin-top:4px">Bar: what each option adds over Extend. Tick: ${p.hurdle}× its extra cost, the value it must reach.</p>
+        <div class="npv" style="margin-top:14px">${vend.map(o => `<div class="nr ${o.id === ch.id ? 'top' : ''}"><b>${o.name}</b><span class="tr" style="background:var(--p2);border-radius:3px"><i style="left:0;width:${Math.max(0, o.vsExtend.dv) / maxV * 100}%;background:${o.eligible ? SCOL[o.id] : 'var(--dim)'}"></i><span class="z" style="left:${Math.min(100, Math.max(0, o.vsExtend.need) / maxV * 100)}%;border-left:2px solid var(--ink)"></span></span><em class="${!o.eligible ? '' : o.vsExtend.pass ? 'ok' : 'bad'}">${o.eligible ? M(o.vsExtend.dv) : 'Excluded'}</em></div>`).join('')}</div>
+      </section>
+      <section class="scroll"><table class="stack"><thead><tr><th>Option</th><th class="r">Full cost / yr</th><th class="r">${p.horizon}-yr total</th><th class="r">Countable value / yr</th><th class="r">Extra cost vs Extend</th><th class="r">Needs</th><th class="r">Extra value</th></tr></thead><tbody>
+        ${econ.opts.map(o => `<tr><td><b style="color:${SCOL[o.id]}">${o.name}</b>${o.id === ch.id ? ' <span class="chip ok">Recommended</span>' : ''}<br><span class="note">${o.lines.map(l => esc(l[0]) + ' ' + M(l[1])).join(' · ')}</span></td><td class="r">${M(o.cost)}</td><td class="r">${M(o.total)}</td><td class="r">${M(o.value)}</td><td class="r">${o.id === 'extend' ? '–' : M(o.vsExtend.dc)}</td><td class="r">${o.id === 'extend' ? '–' : M(Math.max(0, o.vsExtend.need))}</td><td class="r ${o.id === 'extend' ? '' : o.vsExtend.pass ? 'ok' : 'bad'}">${o.id === 'extend' ? '–' : M(o.vsExtend.dv)}</td></tr>`).join('')}
       </tbody></table></section>
-      <section><h2>Cumulative discounted cash flow</h2><svg id="chart" role="img" aria-label="Cumulative net present value by month for each strategy"></svg></section>
-      <section><h2>What moves the ${choice ? esc(top.name.toLowerCase()) : 'best option\'s'} NPV</h2><p class="lead" style="margin-top:4px">Each input moved ±25%, everything else held.</p>
-        <div class="torn" style="margin-top:14px">${sens.map(s => { const l = Math.min(s.lo, s.hi) - s.base, h = Math.max(s.lo, s.hi) - s.base; return `<div class="tn"><span>${s.label}</span><span class="tr"><i style="left:${50 + l / sMax * 50}%;width:${(h - l) / sMax * 50}%;background:${SCOL[top.id]};opacity:.8"></i><span class="z" style="left:50%"></span></span>${flipTxt(s)}</div>`; }).join('')}</div>
-      </section>
-      <p class="note">Linked inputs: selective and hybrid scope is ${pct(ctx.sel)} of incremental coverage (${sel.slices} slices, set on Coverage). Remediation is charged for ${pit.defects} defective point-in-time events. Buy all can retire ${pct(ctx.replaceable)} of the legacy feed. ${choice && choice.id === 'sel' ? 'Carve-out licence: ' + M(choice.selFee) + '/yr. ' : ''}The ${M(p.evalFee)} evaluation fee is sunk and excluded.</p>`;
-    drawChart();
+      <div class="two">
+        <section><h2>Countable value</h2>
+          <div class="cats" style="margin-top:8px">
+            <div><span>Researcher time: ${p.hours} h/month × $${p.rate}</span><b>${M(V0.hours)}</b></div>
+            <div><span>Errors avoided: ${p.errors} × ${M(p.errCost)}</span><b>${M(V0.errors)}</b></div>
+            <div><span>Blocked research unlocked: ${p.blocked} × ${M(p.blockedVal)}</span><b>${M(V0.blocked)}</b></div>
+            <div><span><b>Full countable value a year</b></span><b>${M(econ.V)}</b></div>
+            <div><span class="note">Alpha upside, noted, not counted</span><span class="note">${M(p.alpha)}</span></div>
+          </div>
+          <p class="note" style="margin-top:10px">Extend delivers ${p.extendShare}%. Build delivers what our archives can rebuild (${p.archive}% of history). Vendor options deliver the ${pct(links.passWeight)} in link types that pass with real gain; Selective only its ${pct(sel.shareOfIncremental)} scope from Coverage.</p>
+        </section>
+        <section><h2>What flips the decision</h2>
+          <div class="cats" style="margin-top:8px">${flips.map(f => `<div><span>${esc(f.label)} <span class="note">now ${now(f)}</span></span>${f.hit ? `<b class="flip">at ${fv(f)} → ${esc(f.hit.to.name)}</b>` : '<span class="note">no change in range</span>'}</div>`).join('')}</div>
+        </section>
+      </div>
+      <div class="two">
+        <section class="panel"><h3>Counter-offer ceiling</h3>
+          <p style="margin-top:8px">${esc(c.option.name)} passes against Extend at up to <b>${M(c.cost)}</b> a year in total, which leaves at most <b>${M(c.vendorFees)}</b> a year for the vendor's own fees (quoted: ${M(c.option.vendorCost)}).</p>
+          <p class="note" style="margin-top:6px">${c.cut > 0 ? 'The quote breaks the money test: make one counter-offer ' + M(c.cut) + ' a year lower, otherwise stay with Extend.' : 'The current quote is inside the ceiling.'}</p></section>
+        <section class="panel"><h3>Tracked separately</h3>
+          <p style="margin-top:8px">Evaluation fee ${M(p.evalFee)}, capped; ${p.evalCredit}% credited if we buy, so its net cost is ${M(econ.evalNet)}. The identifier layer and archive (${M(p.central)} plus ${M(p.centralRun)} a year) are centrally funded and built in every scenario, so they do not change the ranking.</p></section>
+      </div>`;
   }
-  function drawChart() {
-    const svg = $('#chart'); if (!svg) return;
-    const W = svg.clientWidth || 600, H = svg.clientHeight || 280, L = 64, R = 112, T = 12, B = 28;
-    const res = X.res, N = res[0].curve.length - 1;
-    const all = res.flatMap(r => r.curve), lo = Math.min(0, ...all), hi = Math.max(0, ...all);
-    const xs = m => L + m / N * (W - L - R), ys = v => T + (hi - v) / ((hi - lo) || 1) * (H - T - B);
-    const raw = (hi - lo) / 4, mag = Math.pow(10, Math.floor(Math.log10(raw || 1))), step = [1, 2, 2.5, 5, 10].map(f => f * mag).find(s => s >= raw);
-    let g = '';
-    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) { g += `<line x1="${L}" x2="${W - R}" y1="${ys(v)}" y2="${ys(v)}" stroke="#26313b"/><text x="${L - 8}" y="${ys(v) + 4}" text-anchor="end" fill="#93a1ad" font-size="12">${M(v)}</text>`; }
-    g += `<line x1="${L}" x2="${W - R}" y1="${ys(0)}" y2="${ys(0)}" stroke="#64727e"/>`;
-    for (let y = 1; y <= N / 12; y++) g += `<text x="${xs(y * 12)}" y="${H - 8}" text-anchor="middle" fill="#93a1ad" font-size="12">Yr ${y}</text>`;
-    const ends = res.map(r => ({ id: r.id, name: r.name, y: ys(r.curve[N]) })).sort((a, b) => a.y - b.y);
-    for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 15) ends[i].y = ends[i - 1].y + 15;
-    for (const r of res) g += `<polyline fill="none" stroke="${SCOL[r.id]}" stroke-width="${X.dec.choice && r.id === X.dec.choice.id ? 3 : 1.8}" points="${r.curve.map((v, m) => xs(m).toFixed(1) + ',' + ys(v).toFixed(1)).join(' ')}"/>`;
-    for (const e of ends) g += `<text x="${W - R + 8}" y="${e.y + 4}" fill="${SCOL[e.id]}" font-size="13" font-weight="600">${e.name}</text>`;
-    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-    svg.innerHTML = g;
-  }
-  const chartRO = new ResizeObserver(() => drawChart());
 
   /* ---------- Governance ---------- */
   function vGov() {
-    const { gov, auto, top } = X, a = auto._sponsor;
-    const autoSrc = { sponsor: ['coverage of sponsor funding below', '#governance'], coverage: ['Coverage', '#coverage'], technical: ['Point-in-time validator', '#point-in-time'], financial: ['Economics', '#economics'] };
-    const h = gov.verdict === 'blocked' ? 'The purchase cannot proceed: ' + gov.failed.length + ' mandatory gate' + (gov.failed.length > 1 ? 's have' : ' has') + ' failed'
+    const { gov, stg, econ, auto } = X, p = S.econ, ch = econ.choice;
+    const live = S.sponsors.filter(s => s.status !== 'declined'), claimed = live.reduce((t, s) => t + (+s.claimed || 0), 0) || 1;
+    const purchaseCost = ch.vendor ? ch.cost : econ.opts.find(o => o.id === 'hybrid').cost;
+    const h = gov.verdict === 'extend' ? (ch.id === 'build' ? 'No vendor purchase: Build in-house' : 'No vendor purchase: stay with Extend and record why')
+      : gov.verdict === 'blocked' ? 'The purchase cannot proceed: ' + gov.failed.length + ' mandatory gate' + (gov.failed.length > 1 ? 's have' : ' has') + ' failed'
       : gov.verdict === 'waiting' ? 'No gate has failed; ' + gov.pending.length + ' approval' + (gov.pending.length > 1 ? 's' : '') + ' outstanding' : 'Every mandatory gate is approved: proceed to contract';
-    const sum = a.signedAmt + S.sponsors.filter(s => s.status === 'pending').reduce((t, s) => t + (+s.amount || 0), 0);
-    const scale = Math.max(sum, a.need, top.run, 1);
+    const path = !live.length ? 'No sponsor commits: stop and stay with Extend.' : live.length === 1 ? 'One sponsor: it may fund a narrow purchase alone, after the same technical, commercial and compliance tests.' : live.length + ' sponsors: a shared purchase, funded in proportion to the value each claims.';
+    const src = { sponsor: '#governance', technical: '#point-in-time', financial: '#economics' };
     return `<div class="wrap band">
       <h1>${esc(h)}</h1>
-      <div class="gov-v ${gov.verdict}"><span class="chip ${verdictCls(gov.verdict)}">${verdictText(gov.verdict)}</span><span>${gov.approved} of ${gov.mandatory} mandatory gates approved.${gov.failed.length ? ' Failed: ' + esc(gov.failed.map(g => g.name).join(', ')) + '.' : ''}${gov.pending.length ? ' Pending: ' + esc(gov.pending.map(g => g.name).join(', ')) + '.' : ''}</span></div>
+      <div class="gov-v ${gov.verdict === 'extend' ? 'waiting' : gov.verdict}"><span class="chip ${verdictCls(gov.verdict)}">${verdictText(gov.verdict)}</span><span>${gov.approved} of ${gov.mandatory} mandatory gates approved.${gov.failed.length ? ' Failed: ' + esc(gov.failed.map(g => g.name).join(', ')) + '.' : ''}${gov.pending.length ? ' Pending: ' + esc(gov.pending.map(g => g.name).join(', ')) + '.' : ''}</span></div>
+      <h2 style="margin-top:28px">Decision points</h2>
+      <div class="stg">${stg.map(s => `<div class="st ${s.state}"><div class="row" style="justify-content:space-between"><b>${s.n}. ${esc(s.name)}</b>${stChip(s.state, s.state === 'ok' ? 'Done' : s.state === 'bad' ? 'Stop' : s.state === 'wait' ? 'Open' : 'Later')}</div><span class="note">${esc(s.when)}</span><p>${esc(s.out)}</p>
+        ${s.items ? `<ul class="chk">${s.items.map(([t, v], i) => `<li>${i === 1 || i === 2 ? `<label><input type="checkbox" data-disc="${i === 1 ? 'archive' : 'answers'}" ${v ? 'checked' : ''}> ${esc(t)}</label>` : `<span class="${v ? 'ok' : 'bad'}">${v ? 'Done' : 'Open'}</span> ${esc(t)}`}</li>`).join('')}</ul>` : ''}</div>`).join('')}</div>
+      <p class="note" style="margin-top:10px">Live data is a separate decision: if the historical test passes, a 3 to 6 month side-by-side trial on 2 or 3 priority venues against direct exchange feeds, judged on delay, uptime, recovery, missing ticks, symbol mapping, peak-day behaviour and full cost.</p>
+      <h2 style="margin-top:28px">Gates</h2>
       <div class="gates">${gov.gates.map(g => `<div class="gate ${g.status === 'failed' ? 'failed' : ''}">
         <div><b>${esc(g.name)}</b><small>${esc(g.owner)} · ${g.mandatory ? 'mandatory' : 'advisory'}</small></div>
         <div class="d">${esc(g.detail)}</div>
-        <div>${g.auto ? `<div class="auto">${statusChip(g.status)}<br>Automatic, from <a href="${autoSrc[g.id][1]}">${g.id === 'sponsor' ? 'sponsor commitments' : autoSrc[g.id][0]}</a></div>`
+        <div>${g.auto ? `<div class="auto">${statusChip(g.status)}<br>Automatic, from <a href="${src[g.id]}">${g.id === 'sponsor' ? 'sponsors below' : g.id === 'technical' ? 'Validation' : 'Money test'}</a></div>`
           : `<label class="sr" for="g-${g.id}">${esc(g.name)} status</label><select id="g-${g.id}" data-gate="${g.id}">${['not started', 'pending', 'approved', 'failed'].map(s => `<option value="${s}" ${g.status === s ? 'selected' : ''}>${s[0].toUpperCase() + s.slice(1)}</option>`).join('')}</select>`}</div>
       </div>`).join('')}</div>
+      <p class="note" style="margin-top:10px">When people disagree: Legal, Compliance and InfoSec first, then data integrity, then engineering cost, then the commercial case. No sponsor can override a failed sign-off.</p>
+    </div>
+    <div class="wrap band">
+      <h2>Sponsors and who pays</h2>
+      <p class="lead">${esc(path)} Business units fund the evaluation and any purchase in proportion to the value they claim, so overstating value costs them money. The central budget pays for the identifier layer and archive.</p>
+      <div class="scroll" style="margin-top:14px"><table class="stack"><thead><tr><th>Business unit</th><th>Use case</th><th>Written test</th><th class="r">Claimed value $k/yr</th><th>Status</th><th class="r">Pays</th><th></th></tr></thead><tbody>
+        ${S.sponsors.map(s => { const sh = s.status === 'declined' ? 0 : (+s.claimed || 0) / claimed; return `<tr><td><input type="text" data-sp="${s.id}" data-f="unit" value="${esc(s.unit)}" aria-label="Business unit"></td><td><input type="text" data-sp="${s.id}" data-f="use" value="${esc(s.use)}" aria-label="Use case"></td><td><input type="text" data-sp="${s.id}" data-f="test" value="${esc(s.test)}" aria-label="Written test"></td><td class="r"><input type="number" data-sp="${s.id}" data-f="claimed" value="${esc(s.claimed)}" min="0" step="25" aria-label="Claimed value" style="max-width:110px"></td><td><select data-sp="${s.id}" data-f="status" aria-label="Status">${['signed', 'pending', 'declined'].map(o => `<option ${s.status === o ? 'selected' : ''} value="${o}">${o[0].toUpperCase() + o.slice(1)}</option>`).join('')}</select></td><td class="r nw">${pct(sh)}<br><span class="note">${M(sh * p.evalFee)} eval · ${M(sh * purchaseCost)}/yr</span></td><td><button class="btn sm" type="button" data-rmsp="${s.id}" aria-label="Remove ${esc(s.unit)}">Remove</button></td></tr>`; }).join('')}
+      </tbody></table></div>
+      <button class="btn sm" type="button" id="add-sp" style="margin-top:12px">Add sponsor</button>
+      <p class="note" style="margin-top:8px">Annual share shown against ${esc(ch.vendor ? ch.name : 'Hybrid')} at ${M(purchaseCost)} a year. ${auto._s.signed} signed sponsor${auto._s.signed === 1 ? '' : 's'}.</p>
+    </div>`;
+  }
+
+  /* ---------- Vendor terms ---------- */
+  function vTerms() {
+    const { walk, econ } = X, c = econ.ceiling;
+    const agreed = D.TERMS.filter(t => ['ideal', 'fallback', 'must'].includes(S.terms[t.id])).length;
+    const opts = [['open', 'Not agreed'], ['ideal', 'Ideal agreed'], ['fallback', 'Fall-back agreed'], ['must', 'Must-have only'], ['refused', 'Must-have refused']];
+    return `<div class="wrap band">
+      <h1>${walk.any ? 'Walk away: ' + walk.list.length + ' condition' + (walk.list.length > 1 ? 's' : '') + ' met' : agreed + ' of ' + D.TERMS.length + ' terms agreed; no walk-away condition met'}</h1>
+      <p class="lead">The vendor will not rewrite its master agreement, so we accept it and negotiate the order form, the evaluation terms and, if allowed, a side letter. Our leverage is modest but real: Extend is a genuine alternative, and the coverage map shows exactly what we already hold. In return we offer a fast decision and expert product feedback, not promises of volume.</p>
+      <div class="scroll" style="margin-top:18px"><table class="stack"><thead><tr><th>Ask</th><th>Ideal</th><th>Fall-back</th><th>Must have</th><th>Status</th></tr></thead><tbody>
+        ${D.TERMS.map(t => `<tr class="${S.terms[t.id] === 'refused' ? 'refused' : ''}"><td><b>${esc(t.ask)}</b></td><td>${esc(t.ideal)}</td><td>${esc(t.fallback)}</td><td>${esc(t.must)}</td><td><select data-term="${t.id}" aria-label="${esc(t.ask)} status">${opts.map(([v, l]) => `<option value="${v}" ${S.terms[t.id] === v ? 'selected' : ''}>${l}</option>`).join('')}</select></td></tr>`).join('')}
+      </tbody></table></div>
     </div>
     <div class="wrap band">
       <div class="two">
-        <section><h2>Sponsor commitments</h2>
-          <p class="lead">Sponsors must fund 60% of the recommended strategy's run cost (${M(top.run)}/yr), so ${M(a.need)}/yr.</p>
-          <div class="fund"><div class="tr"><i style="width:${a.signedAmt / scale * 100}%;background:var(--acc)"></i><i style="width:${(sum - a.signedAmt) / scale * 100}%;background:var(--pend)"></i><span class="need" style="left:${a.need / scale * 100}%"></span></div>
-          <div class="legend"><span><i style="background:var(--acc)"></i>Signed ${M(a.signedAmt)}</span><span><i style="background:var(--pend)"></i>Pending ${M(sum - a.signedAmt)}</span><span><i style="background:var(--ink);width:3px"></i>Required ${M(a.need)}</span></div></div>
+        <section><h2>Walk away if</h2>
+          <ul class="chk" style="margin-top:12px">${D.WALK.map(w => `<li>${w.auto ? `<span class="${walk.hit[w.id] ? 'bad' : 'ok'}">${walk.hit[w.id] ? 'Met' : 'Clear'}</span> ${esc(w.text)} <span class="note">automatic</span>` : `<label><input type="checkbox" data-walk="${w.id}" ${walk.hit[w.id] ? 'checked' : ''}> ${esc(w.text)}</label>`}</li>`).join('')}
+          <li><span class="${c.cut > 0 ? 'bad' : 'ok'}">${c.cut > 0 ? 'Met' : 'Clear'}</span> The price breaks the ceiling <span class="note">automatic: one counter-offer at ${M(c.vendorFees)} a year, then stay with Extend</span></li></ul>
+          ${walk.refused.length ? `<p class="bad" style="margin-top:10px">Refused must-haves: ${esc(walk.refused.map(t => t.ask).join(', '))}.</p>` : ''}
         </section>
-        <section><h2>Path to contract</h2>
-          <ol class="steps" style="grid-template-columns:minmax(0,1fr);margin-top:12px">${[['Sponsors sign', ['sponsor']], ['Technical and coverage case', ['technical', 'coverage']], ['Financial case', ['financial']], ['Legal, Compliance, InfoSec', ['legal', 'compliance', 'infosec']], ['Procurement signs contract', []]].map(([n, ids], i) => { const gs = gov.gates.filter(g => ids.includes(g.id)); const st = !ids.length ? (gov.verdict === 'ready' ? 'Ready' : 'Waiting on gates above') : gs.every(g => g.status === 'approved') ? 'Done' : gs.some(g => g.status === 'failed') ? 'Failed' : 'Open'; return `<li><span class="pin">${i + 1}</span><b>${n}</b><span class="${st === 'Failed' ? 'bad' : st === 'Done' || st === 'Ready' ? 'ok' : ''}">${st}</span></li>`; }).join('')}</ol>
+        <section><h2>Order of talks</h2>
+          <ol class="steps" style="grid-template-columns:minmax(0,1fr);margin-top:12px">${['Agree our non-negotiables internally first', 'Ask the vendor for information before discussing price', 'Set the evaluation scope from the coverage map', 'Negotiate the purchase only on what passed', 'Lock in expansion options while we still have leverage: pre-priced further venues for 12 to 18 months', 'Sign, or stay with Extend and record why'].map((t, i) => `<li><span class="pin">${i + 1}</span><b>${esc(t)}</b></li>`).join('')}</ol>
+          <p class="note" style="margin-top:12px">If it succeeds: one relationship owner, quarterly usage and defect reviews, product feedback, prompt payment and clean usage reporting, so renewals rest on measured value. Whatever the outcome, the firm keeps this test kit for the next dataset.</p>
         </section>
       </div>
-      <div class="scroll" style="margin-top:20px"><table class="stack"><thead><tr><th>Business unit</th><th>Use case</th><th class="r">Commitment $k/yr</th><th>Status</th><th></th></tr></thead><tbody>
-        ${S.sponsors.map(s => `<tr><td><input type="text" data-sp="${s.id}" data-f="unit" value="${esc(s.unit)}" aria-label="Business unit"></td><td><input type="text" data-sp="${s.id}" data-f="use" value="${esc(s.use)}" aria-label="Use case"></td><td class="r"><input type="number" data-sp="${s.id}" data-f="amount" value="${esc(s.amount)}" min="0" step="25" aria-label="Commitment" style="max-width:120px"></td><td><select data-sp="${s.id}" data-f="status" aria-label="Status">${['signed', 'pending', 'declined'].map(o => `<option ${s.status === o ? 'selected' : ''} value="${o}">${o[0].toUpperCase() + o.slice(1)}</option>`).join('')}</select></td><td><button class="btn sm" type="button" data-rmsp="${s.id}" aria-label="Remove ${esc(s.unit)}">Remove</button></td></tr>`).join('')}
-      </tbody></table></div>
-      <button class="btn sm" type="button" id="add-sp" style="margin-top:12px">Add sponsor</button>
     </div>`;
   }
 
@@ -429,9 +486,8 @@
     derive();
     const v = route();
     document.querySelectorAll('nav.tabs a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + v ? 'page' : 'false'));
-    const html = { overview: vOverview, coverage: vCoverage, 'point-in-time': vPit, economics: vEcon, governance: vGov }[v]();
-    $('#view').innerHTML = html;
-    if (v === 'economics') { econOut(); chartRO.disconnect(); chartRO.observe($('#chart')); }
+    $('#view').innerHTML = { overview: vOverview, coverage: vCoverage, 'point-in-time': vPit, economics: vEcon, governance: vGov, 'vendor-terms': vTerms }[v]();
+    if (v === 'economics') econOut();
     save();
   }
   function rerenderKeepScroll() { const y = window.scrollY; render(); window.scrollTo(0, y); }
@@ -467,9 +523,10 @@
     else if (d.scope) S.sel = d.scope === 'new' ? null : d.scope === 'all' ? X.cov.rows.filter(r => r.inc > 0).map(r => r.key) : [];
     else if (d.ev) S.ev = d.ev;
     else if (d.mode) S.modes[S.ev] = d.mode;
-    else if (d.preset) { S.preset = d.preset; S.econ = Object.assign({}, D.ECON_DEFAULTS, D.PRESETS[d.preset]); }
+    else if (d.preset) { S.preset = d.preset; S.econ = Object.assign({}, D.ECON_DEFAULTS, D.PRESETS[d.preset].set); }
     else if (d.rmsp) S.sponsors = S.sponsors.filter(s => s.id !== d.rmsp);
-    else if (t.id === 'add-sp') S.sponsors.push({ id: 's' + Date.now(), unit: 'New business unit', use: 'Describe the use case', amount: 100, status: 'pending' });
+    else if (t.id === 'add-sp') S.sponsors.push({ id: 's' + Date.now(), unit: 'New business unit', use: 'Describe the use case', test: '', claimed: 100, status: 'pending' });
+    else if (t.id === 'reset-links') S.links = clone(D.LINK_DEFAULTS);
     else if (t.id === 'run-suite') { S.lastRun = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }); rerenderKeepScroll(); toast(X.pit.total + ' checks run: ' + X.pit.failed + ' failed'); return; }
     else if (t.id === 'reset-all') { S = fresh(); }
     else return;
@@ -484,7 +541,7 @@
     }
     if (t.dataset.p) {
       const k = t.dataset.p, v = parseFloat(t.value); if (!Number.isFinite(v) || v < 0) return;
-      S.econ[k] = v; S.preset = 'custom';
+      S.econ[k] = k === 'engineers' ? (v > 0 ? 1 : 0) : v; S.preset = 'custom';
       document.querySelectorAll(`[data-p="${k}"]`).forEach(x => { if (x !== t) x.value = v; });
       document.querySelectorAll('[data-preset]').forEach(b => b.setAttribute('aria-pressed', 'false'));
       derive(); econOut(); save();
@@ -498,7 +555,11 @@
     else if (t.id === 'tol') { const v = parseInt(t.value, 10); if (!(v >= 0)) return; S.tol = v; }
     else if (t.id === 'logev') S.logEv = t.value;
     else if (d.gate) S.gates[d.gate] = t.value;
-    else if (d.sp) { const s = S.sponsors.find(x => x.id === d.sp); if (!s) return; s[d.f] = d.f === 'amount' ? Math.max(0, +t.value || 0) : t.value; }
+    else if (d.term) S.terms[d.term] = t.value;
+    else if (d.walk) S.walk[d.walk] = t.checked;
+    else if (d.disc) S.disc[d.disc] = t.checked;
+    else if (d.link) { const r = S.links.find(x => x.id === d.link); const v = parseFloat(t.value); if (!r || !(v >= 0)) return; r[d.f] = v; }
+    else if (d.sp) { const s = S.sponsors.find(x => x.id === d.sp); if (!s) return; s[d.f] = d.f === 'claimed' ? Math.max(0, +t.value || 0) : t.value; }
     else return;
     rerenderKeepScroll();
   });
@@ -508,11 +569,6 @@
     if (type === 'dragover') z.classList.add('drag');
     else { z.classList.remove('drag'); if (type === 'drop' && e.dataTransfer.files[0]) takeCoverage(z.dataset.drop, e.dataTransfer.files[0]); }
   }));
-  document.addEventListener('keydown', e => {
-    if (route() !== 'point-in-time' || e.target.matches('input,select,textarea')) return;
-    const i = D.EVENTS.findIndex(x => x.id === S.ev);
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { const n = D.EVENTS[(i + (e.key === 'ArrowDown' ? 1 : D.EVENTS.length - 1)) % D.EVENTS.length]; if (document.activeElement && document.activeElement.dataset.ev) { e.preventDefault(); S.ev = n.id; rerenderKeepScroll(); const b = document.querySelector(`[data-ev="${n.id}"]`); if (b) b.focus(); } }
-  });
 
   render();
 }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DataIQ decision console</title>
-<meta name="claude:search" content="DataIQ is a firmwide data decision console for deciding whether to buy a vendor's financial market dataset, build the capability in-house, or continue with existing data. Users upload coverage CSVs to find overlap and incremental coverage, test the vendor's history for look-ahead bias and bad mappings, model buy, build, hybrid and extend scenarios, and track approval gates. Dark institutional data-platform styling, like a procurement and data-governance console.">
+<meta name="claude:search" content="DataIQ is a firmwide data decision console for deciding whether to buy a vendor's financial market dataset, build the capability in-house, or continue with existing data. Users compare coverage CSVs, test the vendor's history for hindsight and its instrument links for accuracy, apply a two-times countable-value money test to extend, build, hybrid and buy options, and track decision points, approval gates and negotiation terms. Dark institutional data-platform styling, like a procurement and data-governance console.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -250,13 +250,33 @@ input[type=range]{width:100%;accent-color:var(--acc);min-height:32px}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px}
 footer{border-top:1px solid var(--line);padding:22px 0;color:var(--dim);font-size:13px}
 
+.ladder{display:grid;gap:8px;margin-top:12px}
+.lr{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;align-items:center;font-size:15px;padding:10px 12px;background:var(--p1);border:1px solid var(--line);border-radius:8px}
+.lr .chip{justify-self:start}
+.stg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:14px}
+.st{background:var(--p1);border:1px solid var(--line);border-radius:10px;padding:14px;display:grid;gap:6px;align-content:start;border-top:3px solid var(--dim)}
+.st.ok{border-top-color:var(--acc)}.st.bad{border-top-color:var(--red)}.st.wait{border-top-color:var(--pend)}
+.st p{font-size:15px}
+.chk{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:8px;font-size:14px}
+.chk label{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
+.chk span.ok,.chk span.bad{font-weight:600;margin-right:4px}
+table.links td{vertical-align:middle;white-space:nowrap}
+table.links input{min-height:36px;padding:5px 7px}
+.nw{white-space:nowrap}
+td select{min-width:150px}
+.chk input{flex:none;margin-top:2px}
+tr.refused td{background:var(--redd)}
+b.flip,.flip{color:var(--lag)}
+.cats div{gap:12px}
 @media(max-width:980px){
+ .stg{grid-template-columns:repeat(2,minmax(0,1fr))}
  .hero,.cov-grid,.pit,.econ,.suite,.two{grid-template-columns:minmax(0,1fr)}
  .pipe{grid-template-columns:repeat(3,minmax(0,1fr))}
  .evs{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
 }
 @media(max-width:640px){
- .ups,.figs,.read,.steps{grid-template-columns:minmax(0,1fr)}
+ .ups,.figs,.read,.steps,.stg{grid-template-columns:minmax(0,1fr)}
+ .lr{grid-template-columns:minmax(0,1fr)}
  .pipe{grid-template-columns:repeat(2,minmax(0,1fr))}
  .lane,.asof{grid-template-columns:minmax(0,1fr)}
  .lane{gap:4px}.axis,.marks{margin-left:0;left:0}
@@ -284,9 +304,10 @@ footer{border-top:1px solid var(--line);padding:22px 0;color:var(--dim);font-siz
     <nav class="tabs" aria-label="Modules">
       <a href="#overview">Overview</a>
       <a href="#coverage">Coverage &amp; overlap</a>
-      <a href="#point-in-time">Point-in-time validator</a>
-      <a href="#economics">Economics &amp; decision</a>
+      <a href="#point-in-time">Validation</a>
+      <a href="#economics">Money test</a>
       <a href="#governance">Governance</a>
+      <a href="#vendor-terms">Vendor terms</a>
     </nav>
   </div>
 </header>

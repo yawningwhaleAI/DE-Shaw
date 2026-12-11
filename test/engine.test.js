@@ -69,50 +69,96 @@ test('PIT: uploaded vendor history replaces the built-in one', () => {
   assert.equal(r.perEvent.find(e => e.id === 'nwl').fails, 0);
 });
 
-function ctxFor(modes) {
+const L0 = D.linkTest(D.LINK_DEFAULTS);
+function ctxFor(modes, extra) {
   const sel = D.selectionStats(cov, D.defaultSelection(cov));
   const pit = D.runValidation(modes);
-  return { sel: sel.shareOfIncremental, selVendor: sel.shareOfVendor, replaceable: cov.totals.replaceable, flaws: pit.defects };
+  return Object.assign({ linkW: L0.passWeight, scope: sel.shareOfIncremental, clean: pit.failed === 0, sponsors: 2, veto: false, walk: false }, extra);
 }
+const P = (o) => Object.assign({}, D.ECON_DEFAULTS, o);
 
-test('economics: base case recommends selective buy; bear stays put; bull buys all', () => {
-  const ctx = ctxFor(D.DEFAULT_MODES);
-  assert.equal(D.best(D.evaluateStrategies(D.ECON_DEFAULTS, ctx)).id, 'sel');
-  const bear = D.best(D.evaluateStrategies(Object.assign({}, D.ECON_DEFAULTS, D.PRESETS.bear), ctx));
-  assert.ok(bear.npv < 0);
-  assert.equal(D.best(D.evaluateStrategies(Object.assign({}, D.ECON_DEFAULTS, D.PRESETS.bull), ctx)).id, 'all');
+test('links: Wilson interval decides pass, fail or inconclusive', () => {
+  const r = Object.fromEntries(L0.rows.map(x => [x.id, x.outcome]));
+  assert.deepEqual(r, { opt: 'pass', fut: 'pass', adr: 'pass', etf: 'pass', xven: 'pass', ca: 'inconclusive' });
+  assert.equal(L0.passWeight, 0.9);
+  const bad = D.linkTest([Object.assign({}, D.LINK_DEFAULTS[0], { correct: 700 })]);
+  assert.equal(bad.rows[0].outcome, 'fail');
+  const none = D.linkTest([Object.assign({}, D.LINK_DEFAULTS[0], { have: 9999 })]); // no real gain
+  assert.equal(none.passWeight, 0);
 });
 
-test('economics: break-even research value really gives zero NPV', () => {
-  const ctx = ctxFor(D.DEFAULT_MODES);
-  for (const s of D.evaluateStrategies(D.ECON_DEFAULTS, ctx)) {
-    const at = D.evaluateStrategies(Object.assign({}, D.ECON_DEFAULTS, { research: s.hurdle }), ctx).find(x => x.id === s.id);
-    assert.ok(Math.abs(at.npv) < 1e-6, s.id + ' NPV at hurdle = ' + at.npv);
-  }
+test('money test: hindsight in vendor history leaves Extend as the answer', () => {
+  const e = D.evaluateStrategies(P(), ctxFor(D.DEFAULT_MODES));
+  assert.equal(e.choice.id, 'extend');
+  assert.ok(e.opts.filter(o => o.vendor).every(o => !o.eligible));
 });
 
-test('economics: evaluation fee is sunk and does not change any NPV', () => {
-  const ctx = ctxFor(D.DEFAULT_MODES);
-  const a = D.evaluateStrategies(D.ECON_DEFAULTS, ctx), b = D.evaluateStrategies(Object.assign({}, D.ECON_DEFAULTS, { evalFee: 5000 }), ctx);
-  assert.deepEqual(a.map(s => s.npv), b.map(s => s.npv));
+test('money test: with clean history Hybrid clears 2x its $260k extra cost over Extend (memo figures)', () => {
+  const e = D.evaluateStrategies(P(), ctxFor(ALL_PIT));
+  const h = e.opts.find(o => o.id === 'hybrid'), x = e.extend;
+  assert.equal(Math.round(x.cost), 370);
+  assert.equal(Math.round(h.cost - x.cost), 260);
+  assert.equal(Math.round(h.vsExtend.need), 520);
+  assert.equal(e.choice.id, 'hybrid');
+  assert.ok(Math.abs(e.opts.find(o => o.id === 'all').cost / h.cost - 2.4) < 0.01); // Buy all about 2.4x Hybrid
+  assert.equal(Math.round(e.opts.find(o => o.id === 'build').cost - x.cost), 135);
 });
 
-test('economics: fixing PIT defects removes remediation cost from vendor strategies', () => {
-  const a = D.evaluateStrategies(D.ECON_DEFAULTS, ctxFor(D.DEFAULT_MODES)).find(s => s.id === 'sel');
-  const b = D.evaluateStrategies(D.ECON_DEFAULTS, ctxFor(ALL_PIT)).find(s => s.id === 'sel');
-  assert.ok(Math.abs(b.npv - a.npv - 3 * D.ECON_DEFAULTS.remed) < 1e-6);
+test('money test: at $350k Extend venue costs the Hybrid gap nearly vanishes', () => {
+  const e = D.evaluateStrategies(P({ venue: 350 }), ctxFor(ALL_PIT));
+  assert.ok(Math.abs(e.opts.find(o => o.id === 'hybrid').cost - e.extend.cost) <= 10);
 });
 
-test('governance: a failed mandatory gate blocks; pending waits; all approved is ready', () => {
+test('money test: a higher hurdle or no real gain sends the decision back to Extend', () => {
+  assert.equal(D.evaluateStrategies(P({ hurdle: 2.5 }), ctxFor(ALL_PIT)).choice.id, 'extend');
+  assert.equal(D.evaluateStrategies(P(), ctxFor(ALL_PIT, { linkW: 0 })).choice.id, 'extend');
+});
+
+test('money test: alpha and the evaluation fee never change the ranking', () => {
+  const a = D.evaluateStrategies(P(), ctxFor(ALL_PIT)), b = D.evaluateStrategies(P({ alpha: 99999, evalFee: 5000 }), ctxFor(ALL_PIT));
+  assert.deepEqual(a.opts.map(o => o.value - o.cost), b.opts.map(o => o.value - o.cost));
+});
+
+test('money test: one sponsor allows only a narrow purchase; none means Extend', () => {
+  const one = D.evaluateStrategies(P(), ctxFor(ALL_PIT, { sponsors: 1 }));
+  assert.ok(!one.opts.find(o => o.id === 'hybrid').eligible && one.opts.find(o => o.id === 'sel').eligible);
+  assert.equal(D.evaluateStrategies(P(), ctxFor(ALL_PIT, { sponsors: 0 })).choice.id, 'extend');
+});
+
+test('money test: counter-offer ceiling is the cost at which the option just passes', () => {
+  const ctx = ctxFor(ALL_PIT), e = D.evaluateStrategies(P({ updateFee: 450 }), ctx);
+  assert.equal(e.choice.id, 'extend');
+  const c = e.ceiling, at = D.evaluateStrategies(P({ updateFee: 450 - c.cut }), ctx).opts.find(o => o.id === c.option.id);
+  assert.ok(Math.abs(at.vsExtend.dv - at.vsExtend.need) < 1e-6);
+});
+
+test('walk-away: hindsight, refused must-haves and manual triggers', () => {
+  assert.equal(D.walkAway({}, D.TERM_DEFAULTS, true).any, false);
+  assert.equal(D.walkAway({}, D.TERM_DEFAULTS, false).hit.hindsight, true);
+  assert.equal(D.walkAway({}, Object.assign({}, D.TERM_DEFAULTS, { eval: 'refused' }), true).hit.fee, true);
+  assert.equal(D.walkAway({ mnpi: true }, D.TERM_DEFAULTS, true).any, true);
+});
+
+test('governance: vetoes block; no vendor purchase means verdict extend', () => {
   const ok = Object.fromEntries(D.GATES.map(g => [g.id, 'approved']));
-  assert.equal(D.evaluateGovernance(ok).verdict, 'ready');
-  assert.equal(D.evaluateGovernance(Object.assign({}, ok, { legal: 'pending' })).verdict, 'waiting');
-  assert.equal(D.evaluateGovernance(Object.assign({}, ok, { compliance: 'failed', legal: 'pending' })).verdict, 'blocked');
-  assert.equal(D.evaluateGovernance(Object.assign({}, ok, { modelrisk: 'failed' })).verdict, 'ready'); // advisory only
+  assert.equal(D.evaluateGovernance(ok, true).verdict, 'ready');
+  assert.equal(D.evaluateGovernance(Object.assign({}, ok, { legal: 'pending' }), true).verdict, 'waiting');
+  const v = D.evaluateGovernance(Object.assign({}, ok, { compliance: 'failed' }), true);
+  assert.equal(v.verdict, 'blocked'); assert.equal(v.vetoFailed, true);
+  assert.equal(D.evaluateGovernance(ok, false).verdict, 'extend');
 });
 
-test('governance: technical gate follows the validator', () => {
-  const base = { sponsors: D.SPONSOR_DEFAULTS, run: 700, selStats: { shareOfVendor: 0.12 }, bestNpv: 1 };
-  assert.equal(D.autoGates(Object.assign({ pit: D.runValidation(D.DEFAULT_MODES) }, base)).technical, 'failed');
-  assert.equal(D.autoGates(Object.assign({ pit: D.runValidation(ALL_PIT) }, base)).technical, 'approved');
+test('governance: data quality gate follows hindsight and link results', () => {
+  const x = { sponsors: D.SPONSOR_DEFAULTS, choice: { id: 'hybrid', vendor: true }, links: L0 };
+  assert.equal(D.autoGates(Object.assign({ pit: D.runValidation(D.DEFAULT_MODES) }, x)).technical, 'failed');
+  assert.equal(D.autoGates(Object.assign({ pit: D.runValidation(ALL_PIT) }, x)).technical, 'approved');
+  assert.equal(D.autoGates(Object.assign({ pit: D.runValidation(ALL_PIT) }, x)).sponsor, 'pending'); // one signed, one pending
+});
+
+test('decision points: midpoint exits on hindsight, narrows on inconclusive links', () => {
+  const base = { disc: { coverage: true, archive: true, answers: true }, sponsors: D.SPONSOR_DEFAULTS, statuses: { legal: 'approved', compliance: 'approved', infosec: 'approved' }, terms: D.TERM_DEFAULTS, links: L0, walk: { any: false } };
+  const dirty = D.stages(Object.assign({ pit: D.runValidation(D.DEFAULT_MODES), econ: D.evaluateStrategies(P(), ctxFor(D.DEFAULT_MODES)) }, base));
+  assert.equal(dirty[2].state, 'bad');
+  const clean = D.stages(Object.assign({ pit: D.runValidation(ALL_PIT), econ: D.evaluateStrategies(P(), ctxFor(ALL_PIT)) }, base));
+  assert.equal(clean[1].state, 'ok'); assert.equal(clean[2].state, 'wait'); assert.equal(clean[3].state, 'ok');
 });

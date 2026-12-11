@@ -293,142 +293,239 @@
     return { records: out, errors };
   }
 
-  /* ---------- 03 Economics & decision simulator ($ thousands) ---------- */
+  /* ---------- 02b Link accuracy & real gain ----------
+     For each relationship type: how many vendor links are right (precision) and how many true links it finds (recall),
+     judged on the Wilson 95% interval against targets agreed before testing. Inconclusive is never a pass. */
+  function wilson(k, n, z) {
+    z = z || 1.96; if (!(n > 0)) return [0, 1];
+    const p = k / n, z2 = z * z, d = 1 + z2 / n, c = p + z2 / (2 * n), s = z * Math.sqrt(p * (1 - p) / n + z2 / (4 * n * n));
+    return [Math.max(0, (c - s) / d), Math.min(1, (c + s) / d)];
+  }
+  const LINK_DEFAULTS = [
+    { id: 'opt', name: 'Option to underlying', pt: 98, rt: 95, weight: 30, checked: 800, correct: 797, gold: 815, have: 520, unchecked: 12 },
+    { id: 'fut', name: 'Futures roll chain', pt: 97, rt: 95, weight: 20, checked: 500, correct: 496, gold: 510, have: 410, unchecked: 6 },
+    { id: 'adr', name: 'ADR to home share', pt: 97, rt: 90, weight: 15, checked: 400, correct: 396, gold: 415, have: 150, unchecked: 9 },
+    { id: 'etf', name: 'ETF to tracked index', pt: 95, rt: 90, weight: 10, checked: 200, correct: 197, gold: 205, have: 180, unchecked: 3 },
+    { id: 'xven', name: 'Same instrument across venues', pt: 98, rt: 95, weight: 15, checked: 900, correct: 896, gold: 920, have: 850, unchecked: 4 },
+    { id: 'ca', name: 'Links through corporate actions', pt: 95, rt: 90, weight: 10, checked: 120, correct: 115, gold: 130, have: 40, unchecked: 21 },
+  ];
+  function linkTest(rows) {
+    const out = rows.map(r => {
+      const n = +r.checked || 0, k = Math.min(+r.correct || 0, n), g = Math.max(+r.gold || 0, k);
+      const P = wilson(k, n), R = wilson(k, g), pt = r.pt / 100, rt = r.rt / 100;
+      const outcome = n === 0 || g === 0 ? 'inconclusive' : P[1] < pt || R[1] < rt ? 'fail' : P[0] >= pt && R[0] >= rt ? 'pass' : 'inconclusive';
+      const gain = Math.max(0, k - Math.min(+r.have || 0, k));
+      return Object.assign({}, r, { precision: n ? k / n : 0, recall: g ? k / g : 0, P, R, outcome, gain, gainShare: k ? gain / k : 0, counts: outcome === 'pass' && gain > 0 });
+    });
+    const tw = out.reduce((s, r) => s + (+r.weight || 0), 0) || 1;
+    return {
+      rows: out, passWeight: out.filter(r => r.counts).reduce((s, r) => s + (+r.weight || 0), 0) / tw,
+      pass: out.filter(r => r.outcome === 'pass').length, inconclusive: out.filter(r => r.outcome === 'inconclusive').length, fail: out.filter(r => r.outcome === 'fail').length,
+      newLinks: out.filter(r => r.counts).reduce((s, r) => s + r.gain, 0), unpaid: out.reduce((s, r) => s + (+r.unchecked || 0), 0),
+    };
+  }
+
+  /* ---------- 03 Money test ($ thousands a year, averaged over the horizon) ----------
+     Extend is the default. Options that pass the technical, operational and compliance checks are ranked by full annual cost;
+     each step up in cost must earn at least `hurdle` times its extra cost in countable value. Alpha is noted, never counted. */
   const ECON_DEFAULTS = {
-    horizon: 5, rate: 8, research: 2400, prob: 60,
-    feeAll: 1200, selFloor: 25, selMarkup: 2.5, exch: 350, integ: 400, ops: 150, ttv: 3,
-    build: 2600, buildRun: 750, buildMonths: 18, direct: 450, backfill: 900,
-    existing: 800, parallel: 6, extFee: 350, extShare: 30, extMonths: 9, remed: 75, evalFee: 100,
+    horizon: 5, hurdle: 2,
+    hours: 160, rate: 175, errors: 6, errCost: 45, blocked: 4, blockedVal: 40, alpha: 1000,
+    extendShare: 20, archive: 50, engineers: 1,
+    extFee: 120, mapping: 150, venue: 100,
+    buildEng: 900, buildRun: 200, archiveFiles: 125,
+    histFull: 1500, updateFee: 300, integ: 250, exch: 130,
+    selFee: 480, idMap: 120,
+    allFee: 1100, allExch: 300, allOps: 60,
+    central: 400, centralRun: 120,
+    evalFee: 100, evalCredit: 50,
   };
   const PRESETS = {
-    base: {},
-    bear: { research: 1500, prob: 45, feeAll: 1380, exch: 400 },
-    bull: { research: 4000, prob: 70 },
+    base: { label: 'Memo base case', set: {} },
+    venue: { label: 'Extend venue costs $350k', set: { venue: 350 } },
+    archive: { label: 'Archives complete', set: { archive: 100 } },
+    nobuild: { label: 'No engineers for Build', set: { engineers: 0 } },
   };
   const STRATS = [
-    { id: 'all', name: 'Buy all', answer: 'Buy' },
-    { id: 'sel', name: 'Selective buy', answer: 'Buy' },
-    { id: 'build', name: 'Build', answer: 'Build' },
-    { id: 'hybrid', name: 'Hybrid', answer: 'Buy history, build forward' },
-    { id: 'extend', name: 'Extend existing', answer: 'Continue with existing' },
+    { id: 'extend', name: 'Extend existing', answer: 'Continue with existing', vendor: false },
+    { id: 'build', name: 'Build', answer: 'Build', vendor: false },
+    { id: 'hybrid', name: 'Hybrid', answer: 'Build and buy', vendor: true },
+    { id: 'sel', name: 'Selective buy', answer: 'Buy', vendor: true },
+    { id: 'all', name: 'Buy all', answer: 'Buy', vendor: true },
   ];
+  const countable = p => ({ hours: p.hours * p.rate * 12 / 1000, errors: p.errors * p.errCost, blocked: p.blocked * p.blockedVal });
 
-  /* ctx: sel (share of incremental value in scope), selVendor (scope as share of the vendor universe),
-     replaceable (share of today's holdings the vendor also supplies), flaws (PIT events with defects) */
-  function strategyDefs(p, ctx) {
-    const sel = ctx.sel, fl = ctx.flaws || 0;
-    const selFee = p.feeAll * Math.max(p.selFloor / 100, Math.min(1, ctx.selVendor * p.selMarkup));
-    const step = s => m => (m > s ? 1 : 0);
-    return {
-      all: { oneTime: p.integ + p.remed * fl, run: p.feeAll + p.exch + p.ops, share: 1, ramp: step(p.ttv), save: m => (m > p.ttv + p.parallel ? p.existing * ctx.replaceable : 0), note: 'Full licence; can retire the overlapping legacy feed after a parallel run' },
-      sel: { oneTime: p.integ * 0.6 + p.remed * fl, run: selFee + p.exch * sel + p.ops * 0.6, share: sel, ramp: step(p.ttv), save: () => 0, note: 'Licence only the incremental slices; priced at a carve-out premium', selFee },
-      build: { oneTime: p.build + p.backfill + p.remed * fl, run: p.buildRun + p.direct, share: 1, ramp: step(p.buildMonths), save: () => 0, note: 'Direct venue feeds and in-house capture; history must still be bought' },
-      hybrid: { oneTime: p.backfill + p.build * 0.5 + p.remed * fl, run: p.buildRun * 0.5 + p.direct * sel, share: sel, ramp: m => (m > Math.round(p.buildMonths * 0.6) ? 1 : m > p.ttv ? 0.5 : 0), save: () => 0, note: 'Buy history once, capture the incremental venues forward in-house' },
-      extend: { oneTime: 100, run: p.extFee, share: p.extShare / 100, ramp: step(p.extMonths), save: () => 0, note: 'Current provider adds part of the gap; no new vendor onboarding' },
+  /* ctx: { linkW (share of value in link types that pass with real gain), scope (Selective scope, share of incremental coverage),
+            clean (vendor history passed the no-hindsight test), sponsors (committed or pending sponsors), veto (a Legal/Compliance/InfoSec veto failed), walk (a walk-away trigger is hit) } */
+  function evaluateStrategies(p, ctx) {
+    const h = Math.max(1, p.horizon), V0 = countable(p), V = V0.hours + V0.errors + V0.blocked;
+    const es = p.extendShare / 100, ar = p.archive / 100, lw = ctx.linkW, sc = ctx.scope;
+    const vendorOk = ctx.clean && lw > 0 && !ctx.veto && !ctx.walk;
+    const why = id => {
+      if (id === 'extend') return '';
+      if (!(ctx.sponsors > 0)) return 'No sponsor has committed';
+      if (id === 'build') return p.engineers ? '' : 'No engineers available';
+      if (!ctx.clean) return 'Vendor history fails the no-hindsight test';
+      if (ctx.veto) return 'Legal, Compliance or InfoSec veto';
+      if (ctx.walk) return 'A walk-away condition is met';
+      if (!(lw > 0)) return 'No link type passes with real gain';
+      if (ctx.sponsors < 2 && id !== 'sel') return 'One sponsor: narrow purchase only';
+      return '';
     };
+    const defs = {
+      extend: { lines: [['Incumbent extension fees', p.extFee], ['Internal mapping for gaps', p.mapping], ['Extra incumbent venue costs', p.venue]], share: es, vendorCost: 0 },
+      build: { lines: [['Engineering build (spread over horizon)', p.buildEng / h], ['Run team', p.buildRun], ['Archived exchange files', p.archiveFiles]], share: ar * 0.85 + (1 - ar) * es, vendorCost: 0 },
+      hybrid: { lines: [['History we cannot rebuild (one-time, spread)', p.histFull * (1 - ar) / h], ['Yearly update fee', p.updateFee], ['Integration (spread)', p.integ / h], ['Exchange fees', p.exch]], share: es + (1 - es) * lw, vendorCost: p.histFull * (1 - ar) / h + p.updateFee },
+      sel: { lines: [['Named-slice subscription', p.selFee], ['Mapping to vendor identifiers', p.idMap], ['Exchange fees', p.exch]], share: es + (1 - es) * lw * sc, vendorCost: p.selFee },
+      all: { lines: [['Full licence', p.allFee], ['Exchange fees, all venues', p.allExch], ['Operations', p.allOps], ['Integration (spread)', p.integ / h]], share: es + (1 - es) * lw, vendorCost: p.allFee },
+    };
+    const opts = STRATS.map(s => {
+      const d = defs[s.id], cost = d.lines.reduce((t, l) => t + l[1], 0), w = why(s.id);
+      return Object.assign({}, s, { lines: d.lines, cost, total: cost * h, value: V * d.share, share: d.share, vendorCost: d.vendorCost, eligible: !w, why: w });
+    });
+    const ext = opts[0];
+    for (const o of opts) { o.vsExtend = { dc: o.cost - ext.cost, dv: o.value - ext.value, need: p.hurdle * (o.cost - ext.cost) }; o.vsExtend.pass = o.id === 'extend' || o.vsExtend.dv >= o.vsExtend.need; }
+    // step up from the cheapest passing option
+    const el = opts.filter(o => o.eligible).sort((a, b) => a.cost - b.cost || b.value - a.value);
+    let cur = el[0]; const steps = [];
+    for (const o of el.slice(1)) {
+      const dc = o.cost - cur.cost, dv = o.value - cur.value, need = p.hurdle * dc, pass = dv >= need && dv > 0;
+      steps.push({ from: cur, to: o, dc, dv, need, pass });
+      if (pass) cur = o;
+    }
+    // counter-offer: the cost at which the best-value vendor option would pass against Extend (half the countable value at 2x)
+    const vbest = opts.filter(o => o.vendor).sort((a, b) => b.value - a.value || a.cost - b.cost)[0];
+    const ceilCost = ext.cost + Math.max(0, vbest.value - ext.value) / p.hurdle;
+    const ceiling = { option: vbest, cost: ceilCost, vendorFees: Math.max(0, vbest.vendorCost - (vbest.cost - ceilCost)), cut: Math.max(0, vbest.cost - ceilCost) };
+    const evalNet = p.evalFee * (1 - (cur.vendor ? p.evalCredit / 100 : 0));
+    return { opts, steps, choice: cur, extend: ext, V, V0, ceiling, evalNet };
   }
 
-  function evaluateStrategies(p, ctx) {
-    const N = Math.round(p.horizon * 12), mr = Math.pow(1 + p.rate / 100, 1 / 12) - 1;
-    const defs = strategyDefs(p, ctx);
-    return STRATS.map(s => {
-      const d = defs[s.id];
-      let pvCost = d.oneTime, pvValue = 0, pvUnit = 0, cum = -d.oneTime, payback = null;
-      const curve = [-d.oneTime];
-      for (let m = 1; m <= N; m++) {
-        const df = 1 / Math.pow(1 + mr, m);
-        const unit = (p.prob / 100) * d.share * d.ramp(m) / 12; // value per $1k/yr of research value
-        const val = unit * p.research + d.save(m) / 12, cost = d.run / 12;
-        pvCost += cost * df; pvValue += val * df; pvUnit += unit * df;
-        cum += (val - cost) * df; curve.push(cum);
-        if (payback === null && cum >= 0) payback = m;
+  /* For each input, the nearest value at which the recommended option changes. */
+  function flips(p, ctx) {
+    const keys = [['venue', 'Extra incumbent venue costs', '$k/yr'], ['hours', 'Researcher hours saved', 'hours/month'], ['errors', 'Errors avoided', 'a year'], ['archive', 'History already in our archives', '%'], ['updateFee', 'Vendor yearly update fee', '$k/yr'], ['histFull', 'Vendor history price', '$k'], ['extendShare', 'Gap Extend can fill', '%'], ['hurdle', 'Hurdle multiple', '×']];
+    const base = evaluateStrategies(p, ctx).choice.id;
+    return keys.map(([k, label, unit]) => {
+      const v0 = p[k]; let hit = null;
+      const cap = unit === '%' ? 100 : Infinity;
+      for (let i = 1; i <= 300 && !hit; i++) for (const s of [1, -1]) {
+        const v = v0 === 0 ? i * (k === 'venue' ? 5 : 1) * s : v0 * (1 + s * i / 100);
+        if (v < 0 || v > cap) continue;
+        const w = evaluateStrategies(Object.assign({}, p, { [k]: v }), ctx).choice;
+        if (w.id !== base) { hit = { value: v, to: w }; break; }
       }
-      const npv = pvValue - pvCost;
-      const fixed = pvValue - pvUnit * p.research - pvCost; // NPV with zero research value
-      return Object.assign({}, s, {
-        oneTime: d.oneTime, run: d.run, share: d.share, note: d.note, selFee: d.selFee,
-        pvCost, pvValue, npv, curve, payback,
-        hurdle: pvUnit > 0 ? -fixed / pvUnit : Infinity, // research value per year needed to break even
-        ttv: s.id === 'build' ? p.buildMonths : s.id === 'extend' ? p.extMonths : p.ttv,
-      });
+      return { key: k, label, unit, now: v0, hit };
     });
   }
-  const best = res => res.reduce((a, b) => (b.npv > a.npv ? b : a));
 
-  function sensitivity(p, ctx, id, pct) {
-    pct = pct ?? 0.25;
-    const keys = [['research', 'Research value'], ['feeAll', 'Vendor licence fee'], ['exch', 'Exchange fees'], ['selMarkup', 'Carve-out price markup'], ['integ', 'Integration cost'], ['build', 'Build engineering cost'], ['existing', 'Legacy feed savings'], ['rate', 'Discount rate']];
-    const base = evaluateStrategies(p, ctx).find(s => s.id === id).npv;
-    return keys.map(([k, label]) => {
-      const run = f => { const q = Object.assign({}, p, { [k]: p[k] * f }); const r = evaluateStrategies(q, ctx); const w = best(r); return { npv: r.find(s => s.id === id).npv, winner: w.npv > 0 ? w.id : 'none' }; };
-      const lo = run(1 - pct), hi = run(1 + pct);
-      return { key: k, label, base, lo: lo.npv, hi: hi.npv, loWinner: lo.winner, hiWinner: hi.winner, swing: Math.abs(hi.npv - lo.npv) };
-    }).sort((a, b) => b.swing - a.swing);
+  /* ---------- 04 Governance, decision points and vendor terms ---------- */
+  const GATES = [
+    { id: 'sponsor', name: 'Business sponsorship', owner: 'Sponsoring business units', mandatory: true, auto: true, detail: 'Two committed sponsors for a shared purchase; one sponsor may fund a narrow purchase alone' },
+    { id: 'technical', name: 'Data quality sign-off', owner: 'Security Master and Data Engineering', mandatory: true, auto: true, detail: 'No hindsight in the vendor history, and at least one link type passes its agreed accuracy targets with real gain' },
+    { id: 'financial', name: 'Money test', owner: 'Finance', mandatory: true, auto: true, detail: 'The purchase earns at least the hurdle multiple of its extra cost in countable value' },
+    { id: 'legal', name: 'Legal', owner: 'Legal (veto)', mandatory: true, auto: false, detail: 'Data rights, SLAs, AI and machine-learning use, ownership of models, what we keep after exit' },
+    { id: 'compliance', name: 'Compliance', owner: 'Compliance (veto)', mandatory: true, auto: false, detail: 'Provenance confirmed venue by venue; no fields carrying non-public information' },
+    { id: 'infosec', name: 'Information security', owner: 'Information security (veto)', mandatory: true, auto: false, detail: 'Vendor security review and encrypted delivery' },
+    { id: 'marketdata', name: 'Exchange licences', owner: 'Market-data administration', mandatory: true, auto: false, detail: 'Fees and reporting checked venue by venue; some exchanges need a direct licence for non-display use' },
+  ];
+  const VETOES = ['legal', 'compliance', 'infosec'];
+  const GATE_DEFAULTS = { legal: 'pending', compliance: 'pending', infosec: 'approved', marketdata: 'pending' };
+  const SPONSOR_DEFAULTS = [
+    { id: 's1', unit: 'Quant equity research', use: 'Cross-asset signal research', test: 'Options and ETFs linked to underlyings without manual mapping', claimed: 450, status: 'signed' },
+    { id: 's2', unit: 'Systematic futures', use: 'Futures rolls and cross-venue price discovery', test: 'Roll chains and venue links agree with exchange notices', claimed: 300, status: 'pending' },
+  ];
+  const TERMS = [
+    { id: 'eval', ask: 'Evaluation', ideal: 'Historical only; capped fee fully credited to a purchase; 10 weeks from delivery', fallback: 'Half the fee credited; 8 weeks plus a free extension', must: 'Fee capped; no automatic renewal' },
+    { id: 'pay', ask: 'Payment', ideal: 'Half at signing, half after the midpoint', fallback: 'Prepaid, with the right to exit and a refund if coverage, fields or history differ from the written answers', must: 'A remedy if the data is not as described' },
+    { id: 'price', ask: 'Pricing', ideal: 'One-time purchase of history plus a yearly update fee, only for what passed', fallback: 'Subscription that lets us keep the history delivered', must: 'Nothing paid for data we already hold' },
+    { id: 'rights', ask: 'Rights', ideal: 'Research, backtesting and AI use across affiliates; our models stay ours', fallback: 'Named entities; AI for internal research', must: 'Past research can be reproduced after exit' },
+    { id: 'lic', ask: 'Licensing and quality', ideal: 'Every exchange fee disclosed; logged corrections, service credits', fallback: 'Disclosure before purchase; change log', must: 'No hidden fees; no silent changes to history' },
+  ];
+  const TERM_DEFAULTS = { eval: 'fallback', pay: 'open', price: 'open', rights: 'open', lic: 'open' };
+  const WALK = [
+    { id: 'supply', text: 'The vendor cannot show, venue by venue, that it may supply the data' },
+    { id: 'mnpi', text: 'Fields that may carry non-public information cannot be removed' },
+    { id: 'fees', text: 'Exchange fees are hidden or make the deal uneconomic' },
+    { id: 'hindsight', text: 'The history contains hindsight or can be changed silently', auto: true },
+    { id: 'exit', text: 'Past research could not be reproduced after we leave, or only works with the vendor\'s own identifiers' },
+    { id: 'fee', text: 'The evaluation fee is uncapped or renews automatically', auto: true },
+  ];
+
+  function walkAway(manual, terms, clean) {
+    const hit = {};
+    for (const w of WALK) hit[w.id] = !!(manual && manual[w.id]);
+    hit.hindsight = !clean || terms.lic === 'refused';
+    hit.fee = terms.eval === 'refused';
+    if (terms.rights === 'refused') hit.exit = true;
+    const refused = TERMS.filter(t => terms[t.id] === 'refused');
+    const list = WALK.filter(w => hit[w.id]).map(w => w.text).concat(refused.filter(t => !['eval', 'lic', 'rights'].includes(t.id)).map(t => 'Must-have refused: ' + t.must.toLowerCase()));
+    return { hit, refused, list, any: list.length > 0 };
   }
 
-  /* ---------- 04 Governance ---------- */
-  const GATES = [
-    { id: 'sponsor', name: 'Business sponsorship', owner: 'Sponsoring business units', mandatory: true, auto: true, detail: 'At least two signed sponsors funding 60% of the run cost' },
-    { id: 'coverage', name: 'Coverage case', owner: 'Data strategy', mandatory: true, auto: true, detail: 'In-scope incremental coverage of at least 5% of the vendor universe' },
-    { id: 'technical', name: 'Technical validation', owner: 'Data engineering', mandatory: true, auto: true, detail: 'Point-in-time accuracy of at least 95% and no look-ahead, mapping or restatement defects' },
-    { id: 'financial', name: 'Financial case', owner: 'Finance', mandatory: true, auto: true, detail: 'Recommended strategy has positive NPV' },
-    { id: 'legal', name: 'Legal', owner: 'Legal', mandatory: true, auto: false, detail: 'Licence scope, derived-data rights, redistribution, termination and retention of history on exit' },
-    { id: 'compliance', name: 'Compliance', owner: 'Compliance', mandatory: true, auto: false, detail: 'Provenance attestation, no MNPI, permitted-use review' },
-    { id: 'infosec', name: 'Information security', owner: 'Information security', mandatory: true, auto: false, detail: 'SOC 2 Type II, encrypted delivery, vendor risk tiering' },
-    { id: 'modelrisk', name: 'Model risk review', owner: 'Risk', mandatory: false, auto: false, detail: 'Advisory review of how research models will consume the data' },
-  ];
-  const GATE_DEFAULTS = { legal: 'pending', compliance: 'pending', infosec: 'approved', modelrisk: 'not started' };
-  const SPONSOR_DEFAULTS = [
-    { id: 's1', unit: 'Quant equity research', use: 'Asia and emerging-market equity signals', amount: 350, status: 'signed' },
-    { id: 's2', unit: 'Systematic futures', use: 'Futures and options term-structure history', amount: 200, status: 'pending' },
-  ];
-
-  function autoGates(x) { // x: {sponsors, run, selStats, pit, bestNpv}
-    const signed = x.sponsors.filter(s => s.status === 'signed');
-    const funded = x.sponsors.filter(s => s.status !== 'declined').reduce((s, a) => s + (+a.amount || 0), 0);
-    const signedAmt = signed.reduce((s, a) => s + (+a.amount || 0), 0);
-    const need = 0.6 * x.run;
-    const tech = x.pit.accuracy >= 0.95 && x.pit.lookaheadEvents === 0 && x.pit.counts.survivorship === 0;
+  function autoGates(x) { // x: { sponsors, choice, pit, links }
+    const live = x.sponsors.filter(s => s.status !== 'declined'), signed = x.sponsors.filter(s => s.status === 'signed');
+    const narrow = x.choice && x.choice.id === 'sel';
+    const sponsor = signed.length >= 2 || (signed.length === 1 && narrow) ? 'approved' : live.length ? 'pending' : 'failed';
     return {
-      sponsor: signed.length >= 2 && signedAmt >= need ? 'approved' : funded < need || x.sponsors.filter(s => s.status !== 'declined').length < 2 ? 'failed' : 'pending',
-      coverage: x.selStats.shareOfVendor >= 0.05 ? 'approved' : 'failed',
-      technical: tech ? 'approved' : 'failed',
-      financial: x.bestNpv > 0 ? 'approved' : 'failed',
-      _sponsor: { signed: signed.length, signedAmt, funded, need },
+      sponsor,
+      technical: x.pit.failed === 0 && x.links.passWeight > 0 ? 'approved' : 'failed',
+      financial: !x.choice || !x.choice.vendor && x.choice.id !== 'build' ? 'not needed' : 'approved',
+      _s: { live: live.length, signed: signed.length, narrow },
     };
   }
 
-  function evaluateGovernance(statuses) {
+  function evaluateGovernance(statuses, purchase) {
     const gates = GATES.map(g => Object.assign({}, g, { status: statuses[g.id] || 'not started' }));
-    const m = gates.filter(g => g.mandatory);
+    const m = gates.filter(g => g.mandatory && g.status !== 'not needed');
     const failed = m.filter(g => g.status === 'failed'), pending = m.filter(g => g.status !== 'approved' && g.status !== 'failed');
-    return { gates, failed, pending, approved: m.filter(g => g.status === 'approved').length, mandatory: m.length, verdict: failed.length ? 'blocked' : pending.length ? 'waiting' : 'ready' };
+    const verdict = !purchase ? 'extend' : failed.length ? 'blocked' : pending.length ? 'waiting' : 'ready';
+    return { gates, failed, pending, approved: m.filter(g => g.status === 'approved').length, mandatory: m.length, verdict, vetoFailed: VETOES.some(v => statuses[v] === 'failed') };
+  }
+
+  /* Decision points 0 to 3. */
+  function stages(x) { // x: { disc, sponsors, statuses, terms, pit, links, econ, walk }
+    const live = x.sponsors.filter(s => s.status !== 'declined');
+    const tests = live.length > 0 && live.every(s => (s.test || '').trim());
+    const d0items = [['Coverage map against what we hold', x.disc.coverage], ['Archives checked for what we can rebuild', x.disc.archive], ['Written vendor answers on sources and exchange fees', x.disc.answers], ['Each sponsor has written down its test', tests]];
+    const d0done = d0items.every(i => i[1]);
+    const s0 = !live.length ? { state: 'bad', out: 'Stop: no sponsor commits, stay with Extend' } : !d0done ? { state: 'wait', out: 'In progress' } : live.length === 1 ? { state: 'ok', out: 'Narrow, self-funded case' } : { state: 'ok', out: 'Proceed to a capped evaluation' };
+    const vet = VETOES.every(v => x.statuses[v] === 'approved'), capped = x.terms.eval !== 'open' && x.terms.eval !== 'refused';
+    const s1 = s0.state !== 'ok' ? { state: 'na', out: 'After discovery' } : x.terms.eval === 'refused' ? { state: 'bad', out: 'Walk away: fee uncapped or renews' } : vet && capped ? { state: 'ok', out: 'Capped evaluation signed' } : { state: 'wait', out: 'Needs ' + [vet ? '' : 'Legal, Compliance and InfoSec', capped ? '' : 'a capped fee'].filter(Boolean).join(' and ') };
+    const s2 = s1.state !== 'ok' ? { state: 'na', out: 'After the evaluation starts' } : x.pit.failed > 0 || x.links.passWeight === 0 ? { state: 'bad', out: 'Exit: ' + (x.pit.failed ? 'hindsight found' : 'no link type passes') } : x.links.pass < x.links.rows.length ? { state: 'wait', out: 'Narrow to the ' + x.links.pass + ' link types that pass' } : { state: 'ok', out: 'Continue' };
+    const ch = x.econ.choice;
+    const s3 = s2.state === 'na' || s2.state === 'bad' ? { state: 'na', out: s2.state === 'bad' ? 'Stay with Extend and record why' : 'After the midpoint' } : x.walk.any ? { state: 'bad', out: 'Walk away' } : { state: ch.vendor || ch.id === 'build' ? 'ok' : 'wait', out: ch.vendor || ch.id === 'build' ? ch.name + ' clears the money test' : 'No purchase clears: stay with Extend' };
+    return [
+      { n: 0, name: 'Discovery', when: 'About 3 weeks, before paying', items: d0items, ...s0 },
+      { n: 1, name: 'Sign capped evaluation', when: 'Once Legal, Compliance and InfoSec agree', ...s1 },
+      { n: 2, name: 'Week-5 midpoint', when: 'Continue, narrow or exit on hindsight and accuracy', ...s2 },
+      { n: 3, name: 'Purchase decision', when: 'On countable value and full cost', ...s3 },
+    ];
   }
 
   /* ---------- Decision synthesis ---------- */
-  function decide(x) { // x: {cov, sel, pit, res, gov, p}
-    const ranked = x.res.slice().sort((a, b) => b.npv - a.npv), top = ranked[0], second = ranked[1];
-    const positive = top.npv > 0;
-    const choice = positive ? top : null;
+  function decide(x) { // x: { cov, pit, links, econ, gov, p, walk }
+    const e = x.econ, ch = e.choice, p = x.p, step = e.steps.filter(s => s.pass).pop();
     const reasons = [];
-    reasons.push(Math.round(x.cov.totals.coverage * 100) + '% of the vendor universe is already in-house; ' + Math.round(x.sel.shareOfVendor * 100) + '% is in-scope incremental coverage across ' + x.sel.exchanges + ' exchanges.');
-    if (choice) reasons.push(choice.name + ' returns ' + fmtMoney(choice.npv) + ' NPV over ' + x.p.horizon + ' years, ' + fmtMoney(choice.npv - second.npv) + ' ahead of ' + second.name.toLowerCase() + '.');
-    else reasons.push('No strategy clears its cost: the best, ' + top.name.toLowerCase() + ', returns ' + fmtMoney(top.npv) + '.');
-    if (choice && isFinite(choice.hurdle)) reasons.push('Breaks even if the data earns ' + fmtMoney(choice.hurdle) + ' a year of research value, against ' + fmtMoney(x.p.research) + ' assumed.');
-    reasons.push(x.pit.defects ? 'Point-in-time validation found defects in ' + x.pit.defects + ' of ' + EVENTS.length + ' test events (' + Math.round(x.pit.accuracy * 100) + '% check accuracy).' : 'Point-in-time validation passed on all ' + EVENTS.length + ' test events.');
-    const answer = choice ? choice.answer : 'Continue with existing';
-    const headline = choice ? choice.name : 'Continue with what we have';
-    const blockers = x.gov.failed.map(g => g.name + ' failed').concat(x.gov.pending.map(g => g.name + ' ' + g.status));
-    const close = choice && second.npv > 0 && (choice.npv - second.npv) < 0.1 * Math.abs(choice.npv);
-    return { choice, top, second, answer, headline, reasons, blockers, verdict: x.gov.verdict, close };
+    reasons.push(Math.round(x.cov.totals.coverage * 100) + '% of the vendor\'s venue and history coverage is already in-house; incumbents sell the rest too. What could be new is dated links between related instruments.');
+    reasons.push(x.pit.failed ? 'The vendor history fails the no-hindsight test on ' + x.pit.defects + ' of ' + EVENTS.length + ' known events, so every vendor option is excluded.' : 'The vendor history passes the no-hindsight test on all ' + EVENTS.length + ' known events.');
+    reasons.push(x.links.pass + ' of ' + x.links.rows.length + ' link types pass their accuracy targets' + (x.links.inconclusive ? ', ' + x.links.inconclusive + ' inconclusive' : '') + (x.links.fail ? ', ' + x.links.fail + ' fail' : '') + '. Only passing types with real gain are paid for.');
+    if (step) reasons.push(ch.name + ' costs ' + fmtMoney(step.dc) + ' a year more than ' + step.from.name.toLowerCase() + ', so it needs ' + fmtMoney(step.need) + ' of countable value; it delivers ' + fmtMoney(step.dv) + '.');
+    else {
+      const v = e.opts.find(o => o.id === 'hybrid');
+      reasons.push(v.eligible ? 'No pricier option earns ' + p.hurdle + '× its extra cost: Hybrid would need ' + fmtMoney(v.vsExtend.need) + ' and delivers ' + fmtMoney(v.vsExtend.dv) + '.' : 'Extend is the default, and no pricier option is eligible and clears the ' + p.hurdle + '× hurdle.');
+    }
+    reasons.push('Alpha (' + fmtMoney(p.alpha) + ' a year, illustrative) is noted as upside but not counted.');
+    const blockers = x.gov.verdict === 'extend' ? [] : x.gov.failed.map(g => g.name + ' failed').concat(x.gov.pending.map(g => g.name + ' ' + g.status));
+    return { choice: ch, headline: ch.id === 'extend' ? 'Extend existing' : ch.name, answer: ch.answer, reasons, blockers, verdict: x.gov.verdict };
   }
 
   const API = {
     MON, addDays, daysBetween, fmtDate, fmtMoney, parseCSV,
     ASSETS, loadCoverage, compareCoverage, defaultSelection, selectionStats,
     EVENTS, DEFAULT_MODES, CATS, asOf, judge, runValidation, timeline, vendorRecords, parsePitCSV,
-    ECON_DEFAULTS, PRESETS, STRATS, evaluateStrategies, best, sensitivity,
-    GATES, GATE_DEFAULTS, SPONSOR_DEFAULTS, autoGates, evaluateGovernance, decide,
+    wilson, LINK_DEFAULTS, linkTest,
+    ECON_DEFAULTS, PRESETS, STRATS, countable, evaluateStrategies, flips,
+    GATES, VETOES, GATE_DEFAULTS, SPONSOR_DEFAULTS, TERMS, TERM_DEFAULTS, WALK, walkAway, autoGates, evaluateGovernance, stages, decide,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.DIQ = API;
