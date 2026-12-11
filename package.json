@@ -1,0 +1,11 @@
+{
+  "name": "dataiq",
+  "version": "1.0.0",
+  "description": "DataIQ: firmwide data decision console (buy, build or continue with existing)",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "start": "python3 -m http.server 8000",
+    "samples": "node tools/make-samples.js"
+  }
+}

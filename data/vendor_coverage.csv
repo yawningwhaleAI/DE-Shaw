@@ -1,0 +1,92 @@
+exchange,mic,region,asset_class,instrument_type,start_year,end_year,instruments
+New York Stock Exchange,XNYS,Americas,Equities,Common stock,2011,2025,2300
+Nasdaq,XNAS,Americas,Equities,Common stock,2011,2025,3400
+NYSE Arca,ARCX,Americas,ETFs,Exchange-traded fund,2011,2025,1900
+Cboe BZX,BATS,Americas,ETFs,Exchange-traded fund,2011,2025,600
+Cboe Options,XCBO,Americas,Options,Listed options,2011,2025,4200
+Nasdaq ISE,XISX,Americas,Options,Listed options,2011,2025,3000
+Nasdaq PHLX,XPHL,Americas,Options,Listed options,2011,2025,2800
+CME,XCME,Americas,Futures,Listed futures,2011,2025,900
+CME,XCME,Americas,Options,Listed options,2011,2025,600
+CBOT,XCBT,Americas,Futures,Listed futures,2011,2025,400
+CBOT,XCBT,Americas,Options,Listed options,2011,2025,300
+NYMEX,XNYM,Americas,Futures,Listed futures,2011,2025,700
+NYMEX,XNYM,Americas,Options,Listed options,2011,2025,250
+ICE Futures US,IFUS,Americas,Futures,Listed futures,2011,2025,300
+Toronto Stock Exchange,XTSE,Americas,Equities,Common stock,2011,2025,1600
+Toronto Stock Exchange,XTSE,Americas,ETFs,Exchange-traded fund,2011,2025,900
+Montreal Exchange,XMOD,Americas,Futures,Listed futures,2011,2025,60
+Montreal Exchange,XMOD,Americas,Options,Listed options,2011,2025,900
+B3,BVMF,Americas,Equities,Common stock,2011,2025,400
+B3,BVMF,Americas,ETFs,Exchange-traded fund,2011,2025,80
+B3,BVMF,Americas,Options,Listed options,2011,2025,300
+B3,BVMF,Americas,Futures,Listed futures,2011,2025,120
+Bolsa Mexicana de Valores,XMEX,Americas,Equities,Common stock,2011,2025,140
+Bolsa Mexicana de Valores,XMEX,Americas,ETFs,Exchange-traded fund,2011,2025,50
+London Stock Exchange,XLON,Europe,Equities,Common stock,2011,2025,1900
+London Stock Exchange,XLON,Europe,ETFs,Exchange-traded fund,2011,2025,1500
+Euronext Paris,XPAR,Europe,Equities,Common stock,2011,2025,750
+Euronext Paris,XPAR,Europe,ETFs,Exchange-traded fund,2011,2025,400
+Euronext Amsterdam,XAMS,Europe,Equities,Common stock,2011,2025,150
+Euronext Amsterdam,XAMS,Europe,ETFs,Exchange-traded fund,2011,2025,300
+Xetra,XETR,Europe,Equities,Common stock,2011,2025,900
+Xetra,XETR,Europe,ETFs,Exchange-traded fund,2011,2025,1700
+Eurex,XEUR,Europe,Futures,Listed futures,2011,2025,1200
+Eurex,XEUR,Europe,Options,Listed options,2011,2025,2500
+SIX Swiss Exchange,XSWX,Europe,Equities,Common stock,2011,2025,250
+SIX Swiss Exchange,XSWX,Europe,ETFs,Exchange-traded fund,2011,2025,1200
+Borsa Italiana,XMIL,Europe,Equities,Common stock,2011,2025,400
+Borsa Italiana,XMIL,Europe,ETFs,Exchange-traded fund,2011,2025,1100
+BME Spanish Exchanges,XMAD,Europe,Equities,Common stock,2011,2025,130
+BME Spanish Exchanges,XMAD,Europe,ETFs,Exchange-traded fund,2011,2025,60
+Nasdaq Stockholm,XSTO,Europe,Equities,Common stock,2011,2025,380
+Nasdaq Stockholm,XSTO,Europe,Options,Listed options,2011,2025,400
+Nasdaq Stockholm,XSTO,Europe,Futures,Listed futures,2011,2025,200
+Oslo Bors,XOSL,Europe,Equities,Common stock,2011,2025,230
+ICE Futures Europe,IFEU,Europe,Futures,Listed futures,2011,2025,800
+ICE Futures Europe,IFEU,Europe,Options,Listed options,2011,2025,500
+Warsaw Stock Exchange,XWAR,Europe,Equities,Common stock,2011,2025,420
+Warsaw Stock Exchange,XWAR,Europe,Futures,Listed futures,2011,2025,40
+Borsa Istanbul,XIST,EMEA,Equities,Common stock,2011,2025,500
+Borsa Istanbul,XIST,EMEA,Futures,Listed futures,2011,2025,60
+Johannesburg SE,XJSE,EMEA,Equities,Common stock,2011,2025,330
+Johannesburg SE,XJSE,EMEA,ETFs,Exchange-traded fund,2011,2025,90
+Johannesburg SE,XJSE,EMEA,Futures,Listed futures,2011,2025,150
+Saudi Exchange,XSAU,EMEA,Equities,Common stock,2015,2025,230
+Tel Aviv SE,XTAE,EMEA,Equities,Common stock,2011,2025,450
+Tel Aviv SE,XTAE,EMEA,Options,Listed options,2011,2025,60
+Tokyo Stock Exchange,XTKS,Asia-Pacific,Equities,Common stock,2011,2025,3800
+Tokyo Stock Exchange,XTKS,Asia-Pacific,ETFs,Exchange-traded fund,2011,2025,300
+Osaka Exchange,XOSE,Asia-Pacific,Futures,Listed futures,2011,2025,200
+Osaka Exchange,XOSE,Asia-Pacific,Options,Listed options,2011,2025,1500
+Hong Kong Exchanges,XHKG,Asia-Pacific,Equities,Common stock,2011,2025,2600
+Hong Kong Exchanges,XHKG,Asia-Pacific,ETFs,Exchange-traded fund,2011,2025,150
+Hong Kong Exchanges,XHKG,Asia-Pacific,Options,Listed options,2011,2025,900
+Hong Kong Exchanges,XHKG,Asia-Pacific,Futures,Listed futures,2011,2025,120
+Shanghai Stock Exchange,XSHG,Asia-Pacific,Equities,Common stock,2013,2025,2200
+Shanghai Stock Exchange,XSHG,Asia-Pacific,ETFs,Exchange-traded fund,2013,2025,400
+Shenzhen Stock Exchange,XSHE,Asia-Pacific,Equities,Common stock,2013,2025,2800
+Shenzhen Stock Exchange,XSHE,Asia-Pacific,ETFs,Exchange-traded fund,2013,2025,350
+Korea Exchange,XKRX,Asia-Pacific,Equities,Common stock,2011,2025,2500
+Korea Exchange,XKRX,Asia-Pacific,ETFs,Exchange-traded fund,2011,2025,600
+Korea Exchange,XKRX,Asia-Pacific,Options,Listed options,2011,2025,400
+Korea Exchange,XKRX,Asia-Pacific,Futures,Listed futures,2011,2025,200
+Taiwan Stock Exchange,XTAI,Asia-Pacific,Equities,Common stock,2011,2025,1000
+Taiwan Stock Exchange,XTAI,Asia-Pacific,ETFs,Exchange-traded fund,2011,2025,200
+Taiwan Futures Exchange,XTAF,Asia-Pacific,Futures,Listed futures,2011,2025,100
+Taiwan Futures Exchange,XTAF,Asia-Pacific,Options,Listed options,2011,2025,300
+National Stock Exchange of India,XNSE,Asia-Pacific,Equities,Common stock,2011,2025,2200
+National Stock Exchange of India,XNSE,Asia-Pacific,ETFs,Exchange-traded fund,2011,2025,150
+National Stock Exchange of India,XNSE,Asia-Pacific,Options,Listed options,2011,2025,1800
+National Stock Exchange of India,XNSE,Asia-Pacific,Futures,Listed futures,2011,2025,900
+BSE,XBOM,Asia-Pacific,Equities,Common stock,2011,2025,4500
+Singapore Exchange,XSES,Asia-Pacific,Equities,Common stock,2011,2025,640
+Singapore Exchange,XSES,Asia-Pacific,Futures,Listed futures,2011,2025,300
+ASX,XASX,Asia-Pacific,Equities,Common stock,2011,2025,2100
+ASX,XASX,Asia-Pacific,ETFs,Exchange-traded fund,2011,2025,300
+ASX,XASX,Asia-Pacific,Options,Listed options,2011,2025,400
+ASX,XASX,Asia-Pacific,Futures,Listed futures,2011,2025,100
+Bursa Malaysia,XKLS,Asia-Pacific,Equities,Common stock,2011,2025,1000
+Stock Exchange of Thailand,XBKK,Asia-Pacific,Equities,Common stock,2011,2025,800
+Indonesia Stock Exchange,XIDX,Asia-Pacific,Equities,Common stock,2011,2025,900
+NZX,XNZE,Asia-Pacific,Equities,Common stock,2011,2025,180
