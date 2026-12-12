@@ -1,12 +1,12 @@
 # DataIQ: firmwide data decision console
 
-A small working product for one decision:
+Companion demo to the case submission. A small working product for one decision:
 
 > A vendor is offering us a financial dataset. Should we **buy** it, **build** the capability ourselves, or **continue** with what we already have?
 
-The console takes a dataset from discovery through technical validation, financial evaluation and a procurement recommendation. Every module feeds the next, so changing an assumption anywhere changes the recommendation on the overview.
+The console takes a dataset from discovery through technical validation, financial evaluation and a procurement recommendation. Every module feeds the next, so changing an assumption anywhere changes the recommendation on the overview. The app uses the same words, numbers and decision rules as the case document.
 
-All vendors, instrument counts, corporate events and dollar figures are synthetic and illustrative.
+All vendors, counts, events and dollar figures are synthetic and illustrative. No D. E. Shaw or employer information is used.
 
 ## Run it
 
@@ -22,64 +22,87 @@ Then open http://localhost:8000. Run the engine tests with:
 npm test
 ```
 
-## How it follows the case solution
+The browser console also prints 17 self-tests that check the money test against the document's figures to within $1.
 
-The app implements the approach in the written case solution: treat the prepaid evaluation as buying information; build an identifier layer and point-in-time archive in every scenario; keep **Extend existing** as the default; test only what could be new (dated links between related instruments) on history; and buy only what passes, when two sponsors commit and the countable value is at least **twice the extra cost** over the cheapest option that passes.
+## Tabs
 
-| Tab | Question it answers |
+| Tab | Section of the document | Question it answers |
+| --- | --- | --- |
+| **Overview** | | What do we recommend, and why? Six presets from the document; decision points 0 to 3 |
+| **Coverage & overlap** | 1 · Value & Evaluation | What do we already hold, what is missing, which exchanges need their own licence? |
+| **Validation** | 1 · Value & Evaluation | Point-in-time integrity: did the vendor know it then? Accuracy and real gain by link type |
+| **Money test** | 1 · Value & Evaluation | Which option clears the hurdle on equivalent annual cost, and what would flip it? |
+| **Governance** | 2 · Internal Alignment & Governance | Decision points, gates and vetoes, sponsors and who pays, live data |
+| **Vendor terms** | 3 · Vendor Strategy | Ideal, fallback and non-negotiable terms; walk-away conditions; counter-offer |
+
+The **Sources** link in the footer lists the 14 sources the document cites; inline citations such as [6][12] open it.
+
+### Presets (Overview)
+
+The app opens on the base case: honest vendor history, two signed sponsors, the evaluation fee capped and fully credited.
+
+| Preset | Result |
 | --- | --- |
-| **Overview** | What do we recommend, and why? Where are we in decision points 0 to 3? |
-| **Coverage & overlap** | Discovery: what do we already hold, what is missing, what would a selective buy cover? |
-| **Validation** | No hindsight: did the vendor know it then? Accuracy and real gain by link type |
-| **Money test** | Which option clears the 2× countable-value hurdle, and what would flip it? |
-| **Governance** | Decision points, gates and vetoes, sponsors and who pays |
-| **Vendor terms** | Ideal, fall-back and must-have terms; walk-away conditions; counter-offer ceiling |
+| Base case | Hybrid |
+| Back-filled history | Build |
+| Archives 90% complete | Build |
+| No engineers for Build | Hybrid |
+| Systematic futures withdraws | Counter-offer / Extend (ceiling $322,874 one-time + $64,575 a year) |
+| Compliance rejects | Walk away → Extend |
 
-### Coverage & overlap (discovery)
-Coverage is measured in **instrument-years** (instruments × years of history) for each exchange, asset class and instrument type. Each vendor slice is *held*, *partial* (history or breadth gap) or *new*; slices only we hold are *ours only*. Venue and history coverage is also sold by incumbents, so this is a discovery check, not the case for buying. Map cells set the scope of a selective buy.
+### Coverage & overlap
+Coverage is measured in **instrument-years** (instruments × years of history) for each exchange, asset class and instrument type. Each vendor slice is *held*, *partial* (history or breadth gap) or *new*; slices only we hold are *ours only*. Venue and history coverage is also sold by incumbents, so this is a discovery check, not the case for buying. Each vendor exchange carries a licence badge: *Direct agreement needed* (CME and NSE by default), *Check* (venues new to the firm) or *Covered*. The Exchange licences gate stays Pending until no exchange is at *Check*.
 
-CSV columns: `exchange, mic, region, asset_class, instrument_type, start_year, end_year, instruments`. Samples are in `data/`.
+CSV columns: `exchange, mic, region, asset_class, instrument_type, start_year, end_year, instruments`. Samples are in `data/`, generated by `node tools/make-samples.js`.
 
 ### Validation
-**No hindsight.** Every record is bitemporal: `valid_from` (when it became true) and `known_from` (when it was recorded). A backtest on date *d* may only see records with both dates ≤ *d*. Six known corporate events are replayed on 337 dates:
+**Point-in-time test.** The vendor history must be bitemporal: every link carries two dates, when it was true (`valid_from`) and when the vendor recorded it (`known_from`). A backtest on date *d* may only see records with both dates ≤ *d*. Six known corporate events are replayed:
 
-| Event | Incorrect vendor history | Finding |
+| Event | Back-filled vendor history | Finding |
 | --- | --- | --- |
 | Ticker change ABC → XYZ (effective 1 Jun 2023, recorded 3 Jun) | XYZ back-filled to all of history | Look-ahead bias |
 | Delisting after acquisition | Dead company dropped | Survivorship gap |
-| Earnings restatement (1.42 → 1.18) | Original overwritten | Silent restatement |
+| Earnings restatement (1.42 → 1.18) | Original overwritten | Silent historical restatement |
 | Index addition (announced 1 Dec, effective 18 Dec 2023) | Today's constituents applied to the past | Look-ahead bias |
 | Ticker reused by a new company | Old history mapped to the new entity | Incorrect historical mapping |
 | 3-for-1 split | Adjusted close shown before the split | Look-ahead bias |
 
-A recording lag within tolerance is not hindsight. **Any failed check fails the test outright and removes every vendor option.** You can upload a vendor history CSV (`event, value, valid_from, known_from`; sample in `data/vendor_pit_history.csv`).
+The result is a verdict, not a score: **FAIL: look-ahead bias in N of 6 events**, or **PASS: no undisclosed look-ahead; K lags within tolerance**. The count of checks passed is shown for diagnosis only. Any failure removes every vendor option. You can upload a vendor history CSV (`event, value, valid_from, known_from`; sample in `data/vendor_pit_history.csv`).
 
-**Accuracy by link type.** Option to underlying, futures roll chain, ADR to home share, ETF to tracked index, same instrument across venues, and links through corporate actions. For each: precision and recall, judged on the low end of the Wilson 95% interval against targets set before testing (98% precision for option-to-underlying). Results are pass, fail or **inconclusive**, which means more data and is never a pass. **Real gain** counts only correct links our data and providers miss; unchecked links are not paid for. The value weight of types that pass with real gain sets what vendor options deliver.
+**Accuracy by link type.** Precision = how many vendor links are correct; recall = how many true links the vendor finds. Both are judged on the low end of the Wilson 95% interval against targets set before testing. Inconclusive means more data and is never a pass. Real gain counts only correct links our data and providers miss.
 
 ### Money test
-Options are ranked by full annual cost (one-time costs spread over a 5-year horizon). Starting from the cheapest option that passes the technical, operational and compliance checks, each step up in cost must earn at least **2× its extra cost** in countable value: researcher time saved, errors avoided and blocked research unlocked. Engineering is already in each option's cost; alpha is noted but not counted. The evaluation fee and the central identifier layer are tracked separately.
+Costs are in dollars and compared as **equivalent annual cost** (EAC): present value at 8% over five years (year 0 one-time, years 1 to 5 annual) divided by the annuity factor 3.99271. EAC spreads one-time costs over five years, which is conservative for buying history, since history keeps its value longer.
 
-With the memo's illustrative figures (half the needed history already archived, $100k a year of extra incumbent venue costs under Extend): Extend costs $370k a year; Hybrid costs $260k more and so needs $520k of countable value; Build costs $135k more; Buy all costs about 2.4× Hybrid. At $350k of Extend venue costs the Hybrid gap nearly vanishes. The page also shows what flips the decision and the counter-offer ceiling (the price at which the option just passes).
+Illustrative inputs: full-history price $2,000,000, annual updates $400,000, evaluation fee $100,000 (100% credited), engineer-year $200,000, archives 50% complete, $100,000 a year of extra incumbent venue costs under Extend, hurdle 2×. The vendor share is 1 for Buy all, 0.4 for Selective and 0.3 × (1 − a) + 0.1 for Hybrid.
 
-- Vendor history with hindsight (the default sample): **Extend existing**.
-- Clean vendor history: **Hybrid** clears the test ($552k delivered vs $520k needed). It is a close call by design.
+| Option | EAC |
+| --- | --- |
+| Extend existing | $535,173 |
+| Build | $674,076 |
+| Hybrid | $797,961 |
+| Selective buy | $845,575 |
+| Buy all | $1,919,925 |
+
+Countable value comes from the sponsor ledger: Quant equity $366,000 a year, Systematic futures $248,000 a year (researcher hours, errors avoided and blocked research; alpha is shown but never counted). Extend delivers no new value, Build delivers value × archive completeness, and the vendor options deliver all of it.
+
+**Decision rule: a pricier option must earn at least twice its extra cost in countable value.** Viable options are sorted by EAC; the walk steps up only when the extra value covers the hurdle. Base case: Hybrid vs Extend ≈ $263k / ≈ $526k; Hybrid vs Build ≈ $124k / ≈ $248k; Buy all costs 2.40× Hybrid over five years, undiscounted. At $350k of Extend venue costs the Hybrid–Extend gap falls to ≈ $13k and Build becomes cheaper than Extend.
+
+With one sponsor, only a narrow, self-funded Hybrid is allowed (Selective and Buy all need two committed sponsors). If it fails only on price, the app shows one counter-offer: the most the vendor can charge for the option to just pass.
 
 ### Governance
-Decision points: **0** discovery (stop and Extend if no sponsor commits; one sponsor means a narrow, self-funded case), **1** sign the capped evaluation once Legal, Compliance and InfoSec agree, **2** week-5 midpoint (continue, narrow or exit on hindsight and accuracy), **3** purchase decision. Gates: business sponsorship, data quality sign-off and the money test are automatic; Legal, Compliance and InfoSec each hold a veto; market-data administration checks exchange licences venue by venue. Sponsors pay in proportion to the value they claim. Live data is a separate track.
+Decision points: **0** discovery, **1** sign the capped evaluation once Legal, Compliance and InfoSec agree, **2** week-5 midpoint (continue, narrow or exit on look-ahead bias and accuracy), **3** purchase decision. Business sponsorship, data quality, the money test and exchange licences are automatic gates; Legal, Compliance and InfoSec each hold a veto, and any veto means walk away and stay with Extend. A compliance field checklist covers participant IDs, contributor-confidential quotes, timestamps and venue-by-venue provenance.
+
+The sponsor ledger records when each team joined. Founding sponsors split the one-time cost; teams that join later pay their fair share of the remaining cost.
+
+**Live data** is a separate decision with three rows: historical data, real-time research and monitoring (locked until the historical test passes; a 3 to 6 month trial on 2 or 3 venues against eight editable targets), and production trading (locked: needs separate technical, operational, compliance and business approval). It never changes the recommendation.
 
 ### Vendor terms
-The asks table (evaluation, payment, pricing, rights, licensing and quality) with ideal, fall-back and must-have positions. A refused must-have, a manual walk-away condition, or hindsight in the history means walk away and stay with Extend.
-
-## Demo script (5 minutes)
-1. **Overview**: the answer is *Extend existing*, because the vendor's history shows hindsight.
-2. **Validation**: on the ticker change, drag the backtest date through 2023 and switch *Incorrect / Correct history*. Make all three defective events correct; then look at the link table, where corporate-action links are inconclusive and so not paid for.
-3. **Money test**: Hybrid now clears 2× its $260k extra cost. Try *Extend venue costs $350k* and *Archives complete*, or raise the hurdle to 2.5×.
-4. **Governance**: approve Legal, Compliance and exchange licences and sign the second sponsor: *proceed to contract*. Decline a sponsor to see the narrow, single-sponsor path.
-5. **Vendor terms**: refuse a must-have and watch the recommendation return to Extend.
+The asks table (evaluation, payment, pricing, rights, licensing and quality) with ideal, fallback and non-negotiable positions. Setting the evaluation term also sets the fee credit (ideal 100%, fallback 50%). A refused non-negotiable, a manual walk-away condition, or look-ahead bias in the history means walk away and stay with Extend.
 
 ## Files
 - `index.html`: layout and styles
-- `engine.js`: pure decision engine (coverage, hindsight test, link accuracy, money test, governance, vendor terms), shared by the browser and the tests
+- `engine.js`: pure decision engine (coverage, point-in-time test, link accuracy, EAC money test, governance, vendor terms, scenarios, self-tests), shared by the browser and the tests
 - `app.js`: interface
 - `samples.js`: embedded copy of the sample CSVs, generated by `tools/make-samples.js`
 - `data/`: sample CSVs

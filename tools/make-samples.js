@@ -31,10 +31,10 @@ const X = [
   ['Oslo Bors','XOSL','Europe',{Equities:230},2011,{Equities:[2011]}],
   ['ICE Futures Europe','IFEU','Europe',{Futures:800,Options:500},2011,{Futures:[2009],Options:[2011]}],
   ['Warsaw Stock Exchange','XWAR','Europe',{Equities:420,Futures:40},2011,{}],
-  ['Borsa Istanbul','XIST','EMEA',{Equities:500,Futures:60},2011,{}],
-  ['Johannesburg SE','XJSE','EMEA',{Equities:330,ETFs:90,Futures:150},2011,{}],
-  ['Saudi Exchange','XSAU','EMEA',{Equities:230},2015,{}],
-  ['Tel Aviv SE','XTAE','EMEA',{Equities:450,Options:60},2011,{}],
+  ['Borsa Istanbul','XIST','Middle East & Africa',{Equities:500,Futures:60},2011,{}],
+  ['Johannesburg SE','XJSE','Middle East & Africa',{Equities:330,ETFs:90,Futures:150},2011,{}],
+  ['Saudi Exchange','XSAU','Middle East & Africa',{Equities:230},2015,{}],
+  ['Tel Aviv SE','XTAE','Middle East & Africa',{Equities:450,Options:60},2011,{}],
   ['Tokyo Stock Exchange','XTKS','Asia-Pacific',{Equities:3800,ETFs:300},2011,{Equities:[2009],ETFs:[2011]}],
   ['Osaka Exchange','XOSE','Asia-Pacific',{Futures:200,Options:1500},2011,{Futures:[2011],Options:[2015]}],
   ['Hong Kong Exchanges','XHKG','Asia-Pacific',{Equities:2600,ETFs:150,Options:900,Futures:120},2011,{Equities:[2011],ETFs:[2011],Options:[2016],Futures:[2011]}],
@@ -55,7 +55,7 @@ const X = [
 // Feeds the firm holds that the vendor does not offer.
 const EXISTING_ONLY = [
   ['Cboe Futures Exchange','XCBF','Americas','Futures',2008,2025,80],
-  ['Moscow Exchange','MISX','Europe','Equities',2011,2022,250],
+  ['Wiener Börse','XWBO','Europe','Equities',2011,2022,250],
 ];
 const H = 'exchange,mic,region,asset_class,instrument_type,start_year,end_year,instruments';
 const q = s => /[,"]/.test(s) ? `"${s.replace(/"/g,'""')}"` : s;

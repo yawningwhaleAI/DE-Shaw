@@ -47,14 +47,14 @@ ICE Futures Europe,IFEU,Europe,Futures,Listed futures,2011,2025,800
 ICE Futures Europe,IFEU,Europe,Options,Listed options,2011,2025,500
 Warsaw Stock Exchange,XWAR,Europe,Equities,Common stock,2011,2025,420
 Warsaw Stock Exchange,XWAR,Europe,Futures,Listed futures,2011,2025,40
-Borsa Istanbul,XIST,EMEA,Equities,Common stock,2011,2025,500
-Borsa Istanbul,XIST,EMEA,Futures,Listed futures,2011,2025,60
-Johannesburg SE,XJSE,EMEA,Equities,Common stock,2011,2025,330
-Johannesburg SE,XJSE,EMEA,ETFs,Exchange-traded fund,2011,2025,90
-Johannesburg SE,XJSE,EMEA,Futures,Listed futures,2011,2025,150
-Saudi Exchange,XSAU,EMEA,Equities,Common stock,2015,2025,230
-Tel Aviv SE,XTAE,EMEA,Equities,Common stock,2011,2025,450
-Tel Aviv SE,XTAE,EMEA,Options,Listed options,2011,2025,60
+Borsa Istanbul,XIST,Middle East & Africa,Equities,Common stock,2011,2025,500
+Borsa Istanbul,XIST,Middle East & Africa,Futures,Listed futures,2011,2025,60
+Johannesburg SE,XJSE,Middle East & Africa,Equities,Common stock,2011,2025,330
+Johannesburg SE,XJSE,Middle East & Africa,ETFs,Exchange-traded fund,2011,2025,90
+Johannesburg SE,XJSE,Middle East & Africa,Futures,Listed futures,2011,2025,150
+Saudi Exchange,XSAU,Middle East & Africa,Equities,Common stock,2015,2025,230
+Tel Aviv SE,XTAE,Middle East & Africa,Equities,Common stock,2011,2025,450
+Tel Aviv SE,XTAE,Middle East & Africa,Options,Listed options,2011,2025,60
 Tokyo Stock Exchange,XTKS,Asia-Pacific,Equities,Common stock,2011,2025,3800
 Tokyo Stock Exchange,XTKS,Asia-Pacific,ETFs,Exchange-traded fund,2011,2025,300
 Osaka Exchange,XOSE,Asia-Pacific,Futures,Listed futures,2011,2025,200

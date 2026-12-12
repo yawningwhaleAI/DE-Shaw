@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DataIQ decision console</title>
-<meta name="claude:search" content="DataIQ is a firmwide data decision console for deciding whether to buy a vendor's financial market dataset, build the capability in-house, or continue with existing data. Users compare coverage CSVs, test the vendor's history for hindsight and its instrument links for accuracy, apply a two-times countable-value money test to extend, build, hybrid and buy options, and track decision points, approval gates and negotiation terms. Dark institutional data-platform styling, like a procurement and data-governance console.">
+<meta name="claude:search" content="DataIQ is a firmwide data decision console for deciding whether to buy a vendor's financial market dataset, build the capability in-house, or continue with existing data. Users compare coverage CSVs, test the vendor's history for look-ahead bias with a point-in-time test and its instrument links for accuracy, compare extend, build, hybrid and buy options on equivalent annual cost with a two-times countable-value hurdle, and track decision points, approval gates and negotiation terms. Dark institutional data-platform styling, like a procurement and data-governance console.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -103,7 +103,7 @@ input[type=range]{width:100%;accent-color:var(--acc);min-height:32px}
 .mod:hover{border-color:#3a4a57}
 .mod .k{display:flex;justify-content:space-between}
 .mini{display:grid;gap:5px}
-.mini div{display:grid;grid-template-columns:92px minmax(0,1fr) 58px;gap:8px;align-items:center;font-size:13px;color:var(--mute)}
+.mini div{display:grid;grid-template-columns:92px minmax(0,1fr) 74px;gap:8px;align-items:center;font-size:13px;color:var(--mute)}
 .mini i{display:block;height:8px;border-radius:2px}
 .mini em{font-style:normal;text-align:right}
 .scen{display:flex;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--mute)}
@@ -287,6 +287,42 @@ b.flip,.flip{color:var(--lag)}
  table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* v2 additions */
+.sec{font-size:13px;color:var(--dim);margin-bottom:6px}
+.presets{display:grid;gap:8px;margin-bottom:22px}
+.pre{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.pre button{display:grid;gap:3px;text-align:left;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:var(--p1);cursor:pointer;min-height:44px}
+.pre button:hover{background:var(--p2)}
+.pre button[aria-pressed=true]{border-color:var(--acc);background:var(--accd)}
+.pre b{font-size:14px;font-weight:600}.pre small{font-size:12.5px;color:var(--mute)}
+.card-c{display:grid;gap:4px;padding:12px 14px;border-radius:9px;border:1px solid var(--lag);background:rgba(201,185,122,.08);font-size:15px;margin:12px 0}
+.card-c.bet{border-color:var(--pend);background:rgba(134,170,211,.08)}
+.pv{font-size:clamp(22px,3vw,30px);font-weight:700;line-height:1.2}
+.lic{margin-top:4px;border:0;cursor:pointer;font-size:11.5px;padding:2px 8px}
+.mx td.ex .lic{display:flex;width:max-content}
+.licrow td{padding:0 0 6px!important}
+.licbox{display:flex;gap:14px;flex-wrap:wrap;align-items:center;justify-content:space-between;background:var(--p2);border:1px solid var(--line);border-radius:7px;padding:10px 12px;font-size:14px;color:var(--mute);white-space:normal}
+.live{display:grid;gap:8px;margin-top:14px}
+.lv{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;background:var(--p1);border:1px solid var(--line);border-left:3px solid var(--dim);border-radius:8px}
+.lv.ok{border-left-color:var(--acc)}.lv.bad{border-left-color:var(--red)}.lv.wait{border-left-color:var(--pend)}
+.lv b{display:block}.lv .chip{flex:none}
+.flipnote{padding:10px 12px;border-radius:8px;background:rgba(201,185,122,.1);border:1px solid var(--lag);font-size:14px}
+details summary{cursor:pointer;margin-top:4px}
+table.lines{margin-top:6px;font-size:13px}table.lines td{padding:4px 8px;color:var(--mute)}
+abbr[title]{text-decoration:underline dotted;cursor:help}
+sup .cite{font-size:11px;text-decoration:none;margin-left:1px}
+.ovl{position:fixed;inset:0;background:rgba(5,8,10,.72);z-index:60;display:flex;align-items:flex-start;justify-content:center;padding:60px 16px;overflow:auto}
+.ovl[hidden]{display:none}
+.ovl-box{background:var(--p1);border:1px solid var(--line);border-radius:12px;padding:20px;max-width:760px;width:100%}
+#src-list{margin:14px 0 0;padding-left:28px;display:grid;gap:8px}
+#src-list li{padding:6px 8px;border-radius:6px}
+#src-list li.hi{background:var(--accd)}
+#src-list small{display:block;color:var(--dim);font-size:12.5px}
+table.sp input[type=text]{min-width:140px}
+.cats div>span{min-width:0;overflow-wrap:anywhere}.cats div>b{flex:none;white-space:nowrap}
+.f input[type=range]{margin:0}
+@media (max-width:1100px){.pre{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:640px){.pre{grid-template-columns:repeat(2,minmax(0,1fr))}.licbox{display:grid}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -313,9 +349,16 @@ b.flip,.flip{color:var(--lag)}
 </header>
 <main id="view"><div class="wrap band"><p class="lead">Loading the evaluation…</p></div></main>
 <footer><div class="wrap row" style="justify-content:space-between">
-  <span>All vendors, exchanges' instrument counts, corporate events and dollar figures are synthetic and illustrative. Money in US$ thousands unless shown.</span>
-  <button class="btn sm" id="reset-all" type="button">Reset all inputs</button>
+  <span>Companion demo to the case submission. All vendors, counts, events and dollar figures are synthetic and illustrative. No D. E. Shaw or employer information is used.</span>
+  <span class="row"><button class="btn sm" id="open-sources" type="button">Sources</button><button class="btn sm" id="reset-all" type="button">Reset to base case</button></span>
 </div></footer>
+<div class="ovl" id="sources" hidden>
+  <div class="ovl-box" role="dialog" aria-modal="true" aria-labelledby="src-h">
+    <div class="row" style="justify-content:space-between"><h2 id="src-h">Sources</h2><button class="btn sm" id="src-close" type="button">Close</button></div>
+    <p class="note" style="margin-top:4px">The 14 sources cited in the case submission. Links open in a new tab.</p>
+    <ol id="src-list"></ol>
+  </div>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="samples.js"></script>
 <script src="engine.js"></script>
