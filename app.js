@@ -1,4 +1,4 @@
-/* DataIQ UI. Reads engine.js (window.DIQ) and samples.js (window.DIQ_SAMPLES). */
+/* DATAIQ UI. Reads engine.js (window.DIQ) and samples.js (window.DIQ_SAMPLES). */
 {
   const D = window.DIQ, SAMP = window.DIQ_SAMPLES;
   const KEY = 'dataiq.v3';
@@ -29,7 +29,7 @@
   const SELF = D.selfTest();
   if (window.console) {
     const bad = SELF.filter(t => !t.ok);
-    console.info('DataIQ self-tests: ' + (SELF.length - bad.length) + ' of ' + SELF.length + ' pass');
+    console.info('DATAIQ self-tests: ' + (SELF.length - bad.length) + ' of ' + SELF.length + ' pass');
     if (console.table) console.table(SELF.map(t => ({ test: t.name, got: Math.round(t.got * 100) / 100, want: t.want, ok: t.ok })));
     if (bad.length) console.warn('Self-tests failing: ' + bad.map(t => t.name).join(', '));
   }
@@ -126,7 +126,7 @@
 
   function memo() {
     const { cov, pit, links, dec, gov, econ, walk, outcome, lic, committed } = X, p = S.econ;
-    const L = ['DataIQ decision memo: Global Market Data Provider', ''];
+    const L = ['DATAIQ decision memo: Global Market Data Provider', ''];
     L.push('Recommendation: ' + outcome + '. Status: ' + verdictText(gov.verdict).toLowerCase() + '.', '');
     L.push('1. Value & Evaluation');
     L.push('- Coverage: ' + pct(cov.totals.coverage) + ' of the vendor universe is already held; incumbents also sell multi-venue history [1-3].');
