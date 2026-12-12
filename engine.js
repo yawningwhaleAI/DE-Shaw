@@ -1,4 +1,4 @@
-/* DATAIQ decision engine. Pure functions, no DOM. Works in the browser (window.DIQ) and in Node (require). */
+/* DataIQ decision engine. Pure functions, no DOM. Works in the browser (window.DIQ) and in Node (require). */
 (function (root) {
   'use strict';
 

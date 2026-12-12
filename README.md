@@ -1,4 +1,4 @@
-# DATAIQ: firmwide data decision console
+# DataIQ: firmwide data decision console
 
 Companion demo to the case submission. A small working product for one decision:
 
