@@ -1,4 +1,4 @@
-# DataIQ: firmwide data decision console
+# DataDiligence: firmwide data decision console
 
 Companion demo to the case submission. A small working product for one decision:
 

@@ -1,7 +1,7 @@
 {
-  "name": "dataiq",
+  "name": "datadiligence",
   "version": "1.0.0",
-  "description": "DataIQ: firmwide data decision console (buy, build or continue with existing)",
+  "description": "DataDiligence: firmwide data decision console (buy, build or continue with existing)",
   "private": true,
   "scripts": {
     "test": "node --test",
