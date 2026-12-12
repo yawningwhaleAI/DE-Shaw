@@ -97,7 +97,7 @@
         <aside class="panel profile" aria-label="Vendor profile">
           <h2>Vendor profile</h2>
           <dl>
-            <dt>Vendor</dt><dd>Global Market Data Provider</dd>
+            <dt>Vendor</dt><dd>Northwind Data</dd>
             <dt>Asset classes</dt><dd>${esc(t.assets.join(', '))}</dd>
             <dt>Historical coverage</dt><dd>${t.historyYears} years (${t.years[0]}–${t.years[1]})</dd>
             <dt>Exchanges</dt><dd>${t.vendorExchanges}</dd>
@@ -126,7 +126,7 @@
 
   function memo() {
     const { cov, pit, links, dec, gov, econ, walk, outcome, lic, committed } = X, p = S.econ;
-    const L = ['DataIQ decision memo: Global Market Data Provider', ''];
+    const L = ['DataIQ decision memo: Northwind Data', ''];
     L.push('Recommendation: ' + outcome + '. Status: ' + verdictText(gov.verdict).toLowerCase() + '.', '');
     L.push('1. Value & Evaluation');
     L.push('- Coverage: ' + pct(cov.totals.coverage) + ' of the vendor universe is already held; incumbents also sell multi-venue history [1-3].');
